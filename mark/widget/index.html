@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mark · Widget</title>
+  <meta name="theme-color" content="#04070d">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <style>
+    :root { --bg: #04070d; --panel: rgba(12, 24, 38, 0.7); --line: rgba(110, 220, 255, 0.18); --text: #e6f6ff; --dim: #7f97a8; --cyan: #5fe1ff; --amber: #ffb547; --green: #5cf0a6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, system-ui, sans-serif; padding: 24px 16px 48px; }
+    main { max-width: 640px; margin: 0 auto; }
+    h1 { font-size: 24px; margin: 0 0 4px; }
+    h2 { font-size: 17px; margin: 28px 0 8px; color: var(--cyan); }
+    p, li { color: var(--text); }
+    .dim { color: var(--dim); font-size: 14px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 12px 0; }
+    ol { padding-left: 22px; margin: 8px 0; }
+    li { margin: 6px 0; }
+    button { font: inherit; font-weight: 600; color: var(--bg); background: var(--cyan); border: 0; border-radius: 12px; padding: 12px 18px; width: 100%; cursor: pointer; }
+    button:active { transform: scale(0.98); }
+    #ok { color: var(--green); min-height: 1.5em; margin: 8px 0 0; font-size: 14px; }
+    code { background: rgba(95, 225, 255, 0.1); border-radius: 6px; padding: 1px 6px; font-size: 14px; }
+    a { color: var(--cyan); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Mark sulla schermata Home</h1>
+  <p class="dim">Widget con la sfera, prossimi impegni, casa e messaggi per te. Si aggiorna da solo ogni 15 minuti circa.</p>
+
+  <h2>1. Installa Scriptable</h2>
+  <div class="card">
+    <p>App gratuita: <a href="https://apps.apple.com/app/scriptable/id1405459188">Scriptable sull'App Store</a>.</p>
+  </div>
+
+  <h2>2. Copia lo script</h2>
+  <div class="card">
+    <button id="copia" type="button">Copia lo script del widget</button>
+    <p id="ok" role="status"></p>
+    <ol>
+      <li>Apri Scriptable e tocca <b>+</b> in alto a destra.</li>
+      <li>Tieni premuto nel foglio vuoto e scegli <b>Incolla</b>.</li>
+      <li>Tocca il titolo in alto e chiamalo <code>Mark</code>. Poi <b>Fine</b>.</li>
+      <li>Tocca lo script <b>Mark</b>: ti chiede la chiave di Mark (la stessa della web-app). Resta solo nel Portachiavi di questo iPhone.</li>
+      <li>Scegli <b>Anteprima media</b> per vedere se funziona.</li>
+    </ol>
+  </div>
+
+  <h2>3. Metti il widget</h2>
+  <div class="card">
+    <ol>
+      <li>Tieni premuto su un punto vuoto della schermata Home, poi <b>Modifica</b> e <b>Aggiungi widget</b>.</li>
+      <li>Cerca <b>Scriptable</b>, scegli la misura <b>media</b> (consigliata) e tocca <b>Aggiungi widget</b>.</li>
+      <li>Tocca il widget mentre trema, poi su <b>Script</b> scegli <b>Mark</b>. Su <b>When Interacting</b> lascia <b>Open URL</b>.</li>
+    </ol>
+    <p class="dim">Sfera: apre il pannello Jarvis con la voce. «Parla»: avvia il comando rapido <code>Mark</code>. «Comandi»: avvia <code>Mark comandi</code>. Sfera azzurra = tutto a posto, ambra = c'è un messaggio per te, rossa = Mark non risponde.</p>
+  </div>
+
+  <h2>4. Comandi rapidi</h2>
+  <div class="card">
+    <p>I due comandi rapidi si creano nell'app Comandi: i passi sono nella guida che Claude ti ha mandato nel thread.</p>
+  </div>
+</main>
+<script type="module">
+  const ok = document.getElementById("ok");
+  // Safari copia solo dentro il tocco: lo script si scarica prima, al caricamento della pagina
+  let testo = "";
+  fetch("mark-widget.js", { cache: "no-store" }).then((r) => r.text()).then((t) => { testo = t; }).catch(() => {});
+  document.getElementById("copia").addEventListener("click", async () => {
+    try {
+      if (!testo) throw new Error("non ancora scaricato");
+      await navigator.clipboard.writeText(testo);
+      ok.textContent = "Copiato. Ora aprilo in Scriptable e incollalo.";
+    } catch {
+      ok.textContent = "Non sono riuscito a copiare: apri mark-widget.js, seleziona tutto e copia a mano.";
+    }
+  });
+</script>
+</body>
+</html>
