@@ -140,3 +140,13 @@ export function leggiRichiesta(r: any): Richiesta {
   }
   return { tipo: "non capito" };
 }
+
+// Voice ID di Alexa: con la personalizzazione attiva Amazon manda l'id della persona riconosciuta dalla voce.
+// Finché ALEXA_PERSON_ID non è impostato tutto resta come prima; impostato, Mark risponde solo a quella voce.
+export function personaAlexa(r: any): string {
+  return String(r?.context?.System?.person?.personId ?? "");
+}
+export function vocePermessa(r: any, attesa: string): boolean {
+  const a = attesa.trim();
+  return !a || personaAlexa(r) === a;
+}

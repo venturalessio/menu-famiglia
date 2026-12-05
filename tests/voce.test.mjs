@@ -21,7 +21,8 @@ test("setup: voce Orus, solo audio, strumento chiedi_a_mark asincrono, ricerca G
   assert.equal(f.name, "chiedi_a_mark");
   assert.equal(f.behavior, "NON_BLOCKING");
   assert.deepEqual(f.parameters.required, ["richiesta"]);
-  assert.ok(s.tools.some((t) => "googleSearch" in t));
+  // Senza ricerca Google: i testi trovati online non devono arrivare a Mark come se li avesse detti Alessio
+  assert.ok(!s.tools.some((t) => "googleSearch" in t));
   assert.ok(s.inputAudioTranscription && s.outputAudioTranscription && s.sessionResumption);
 });
 

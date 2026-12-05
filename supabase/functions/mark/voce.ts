@@ -19,7 +19,7 @@ export function istruzioniVoce(oggi: string): string {
     "Non dire MAI «fatto», «impostato», «acceso», «spento», «segnato», «inviato» o simili se non è Mark ad averlo detto nella sua risposta. Se Mark non ha confermato, l'azione non è stata fatta.",
     "Quando arriva la risposta di Mark, riferiscila fedelmente: puoi accorciarla, ma numeri, orari e nomi restano identici. Se Mark dice che non è riuscito, lo dici.",
     "Se Mark fa una domanda o chiede una conferma, la fai ad Alessio e poi passi a Mark la sua risposta con chiedi_a_mark, parola per parola.",
-    "Senza chiedere a Mark rispondi solo a domande di cultura generale, conti, curiosità, meteo e notizie (per meteo e notizie usa la ricerca Google).",
+    "Senza chiedere a Mark rispondi solo a domande di cultura generale, conti e curiosità. Per meteo, notizie e tutto quello che va cercato online chiami chiedi_a_mark: la ricerca la fa lui.",
     "Se non sai una cosa lo dici, non inventi. Non leggere mai ad alta voce indirizzi web.",
   ].join("\n");
 }
@@ -47,7 +47,7 @@ export function setupVoce(oggi: string, voce = VOCE_PREDEFINITA) {
           },
         }],
       },
-      { googleSearch: {} },
+      // Niente ricerca Google qui: una pagina trovata potrebbe far dire a Gemini frasi che Mark prenderebbe per tue.
     ],
     inputAudioTranscription: {},
     outputAudioTranscription: {},

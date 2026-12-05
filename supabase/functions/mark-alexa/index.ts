@@ -5,7 +5,7 @@
 // Alexa aspetta al massimo 8 secondi: se Mark ci mette di più, l'Echo dice "ci penso" e la risposta arriva
 // dopo con un annuncio Voice Monkey (e su Telegram se è lunga o se l'annuncio non va).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { aPezzi, controllaFirma, leggiRichiesta, orarioValido, perLaVoce, risposta, taglia, urlCertificatoValido } from "./alexa.ts";
+import { aPezzi, controllaFirma, leggiRichiesta, orarioValido, personaAlexa, perLaVoce, risposta, taglia, urlCertificatoValido, vocePermessa } from "./alexa.ts";
 
 // L'ID della skill non è un segreto: lo si può mettere qui o nel secret ALEXA_SKILL_ID
 const ID_SKILL = "amzn1.ask.skill.8f7efe24-85c2-4085-acee-6b2c25f4709c";
@@ -143,6 +143,11 @@ Deno.serve(async (req) => {
     case "non capito":
       return json(risposta("Non ho capito, ripeti?", true));
   }
+
+  // 4. È la voce di Alessio? (solo se ALEXA_PERSON_ID è impostato: chiunque altro in casa sente solo questa frase)
+  const attesa = Deno.env.get("ALEXA_PERSON_ID") ?? "";
+  if (!attesa.trim()) console.log("alexa persona", personaAlexa(r) || "non riconosciuta");
+  if (!vocePermessa(r, attesa)) return json(risposta("Mark risponde solo alla voce di Alessio."));
 
   const inizio = Date.now();
   const lavoro = chiediMark(q.testo);

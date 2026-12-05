@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createSign } from "node:crypto";
-import { aPezzi, controllaFirma, leggiRichiesta, orarioValido, perLaVoce, risposta, taglia, urlCertificatoValido } from "../supabase/functions/mark-alexa/alexa.ts";
+import { aPezzi, controllaFirma, leggiRichiesta, orarioValido, perLaVoce, risposta, taglia, urlCertificatoValido, vocePermessa } from "../supabase/functions/mark-alexa/alexa.ts";
 
 const dir = new URL("./fixtures-alexa/", import.meta.url);
 const chain = readFileSync(new URL("chain.pem", dir), "utf8");
@@ -91,4 +91,13 @@ test("pezzi per Telegram: mai oltre 600 caratteri, niente testo perso", () => {
   assert.equal(p.join(" ").replace(/\s+/g, ""), `Risposta di Mark dall'Echo:\n${lungo}`.replace(/\s+/g, ""));
   assert.deepEqual(aPezzi("corto"), ["corto"]);
   assert.ok(aPezzi("x".repeat(1300)).every((x) => x.length <= 600));
+});
+
+test("Voice ID: senza ALEXA_PERSON_ID passa tutti, con l'id solo quella voce", () => {
+  const con = (id) => ({ context: { System: { person: id ? { personId: id } : undefined } } });
+  assert.equal(vocePermessa(con("amzn1.ask.person.A"), ""), true);
+  assert.equal(vocePermessa(con(null), "  "), true);
+  assert.equal(vocePermessa(con("amzn1.ask.person.A"), "amzn1.ask.person.A"), true);
+  assert.equal(vocePermessa(con("amzn1.ask.person.B"), "amzn1.ask.person.A"), false);
+  assert.equal(vocePermessa(con(null), "amzn1.ask.person.A"), false);
 });

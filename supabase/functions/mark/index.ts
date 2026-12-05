@@ -2561,11 +2561,15 @@ const COMANDI_CASA = ["casa_comanda", "alexa_routine", "alexa_annuncio"];
 const AZIONI_DELICATE = [...COMANDI_CASA, "ricorda", "chiedi_al_pensatore", "sorveglia_crea", "regole_casa"];
 // Strumenti che portano nella conversazione testo scritto da altri (mail, inviti, pagine web, note)
 const FONTI_ESTERNE = ["mostra_locale", "posta_cerca", "posta_leggi", "calendario", "agenda", "menu", "lavori_recenti", "controllo_dominio", "sorveglia_elenco", "conversazioni_passate", "web_fetch", "web_search", "biblioteca", "whatsapp_cerca"];
+// Azioni che cambiano qualcosa ma restano libere nelle richieste normali: dopo aver letto testo scritto da altri
+// (mail, WhatsApp, web, allegati) vogliono anche loro il sì, così un messaggio costruito apposta non le fa partire.
+const DOPO_LETTURE = ["evento_sposta", "promemoria_crea", "promemoria_chiudi", "scrivi_in_bacheca", "manda_link", "bozza_mail", "impara_da_link", "proposte"];
 const SI = /^\s*(s[iì]|ok|okay|conferm[a-z]*|vai|procedi|certo|esatto|fallo|d'accordo)(?![a-zà-ù])/i;
 
 async function eseguiStrumento(block: any, richieste: any[], azioni: string[], confermato = false, canale = "web-app", foto: SchedaLocale[] = []): Promise<string> {
   const i = block.input ?? {};
-  if (AZIONI_DELICATE.includes(block.name) && !confermato) {
+  const soloLettura = block.name === "proposte" && (i.azione ?? "elenco") === "elenco";
+  if ((AZIONI_DELICATE.includes(block.name) || (DOPO_LETTURE.includes(block.name) && !soloLettura)) && !confermato) {
     throw new CasaError("Serve la conferma di Alessio: chiedigli se confermi e aspetta il suo sì nel prossimo messaggio.");
   }
   switch (block.name) {
@@ -2879,7 +2883,9 @@ async function rispondi(history: { role: string; content: string }[], opzioni: {
   // Uno screenshot o un PDF è testo scritto da altri: vale come una mail letta
   let letturaEsterna = Boolean(opzioni.allegati?.length);
   // Arrivo o uscita da casa: le regole le ha date lui prima, quindi luci e Alexa partono senza chiedere
-  const permesso = (nome: string) => si || (opzioni.casaSenzaConferma && COMANDI_CASA.includes(nome)) || (!letturaEsterna && !(opzioni.siri && COMANDI_CASA.includes(nome)));
+  const permesso = (nome: string) =>
+    si || (opzioni.casaSenzaConferma && COMANDI_CASA.includes(nome)) ||
+    (DOPO_LETTURE.includes(nome) ? !letturaEsterna : !letturaEsterna && !(opzioni.siri && COMANDI_CASA.includes(nome)));
 
   const inizio = Date.now();
   const canale = opzioni.siri ? "Siri" : opzioni.canale ?? "web-app";
