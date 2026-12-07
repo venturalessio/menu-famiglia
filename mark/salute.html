@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Mark · collega Apple Salute</title>
+<style>
+  :root { color-scheme: dark; --bg:#05070d; --card:#0d1320; --line:#1d2a40; --txt:#e6eefc; --dim:#8ea3c4; --acc:#4cc9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(circle at 50% -20%, #0d2a45 0, var(--bg) 60%); color:var(--txt);
+    font:16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; min-height:100vh;
+    padding:max(24px, env(safe-area-inset-top)) 20px 40px; }
+  main { max-width:520px; margin:0 auto; }
+  h1 { font-size:24px; margin:8px 0 4px; letter-spacing:-0.01em; }
+  p { color:var(--dim); margin:0 0 18px; }
+  .passo { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin:14px 0; }
+  .passo b { display:block; margin-bottom:6px; }
+  a.bottone { display:block; text-align:center; text-decoration:none; background:var(--acc); color:#001425; font-weight:600;
+    border-radius:12px; padding:14px; margin-top:10px; transition:transform .12s ease-out, opacity .12s; }
+  a.bottone:active { transform:scale(.97); opacity:.85; }
+  .errore { border-color:#5a2330; }
+  small { color:var(--dim); display:block; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Collega Apple Salute a Mark</h1>
+  <p>Due tocchi: ogni pulsante apre Health Auto Export con l'automazione già compilata. Tu premi solo Salva.</p>
+  <div id="contenuto"></div>
+</main>
+<script type="module">
+  import { SUPABASE_URL, SUPABASE_KEY } from "../config.js";
+  const box = document.getElementById("contenuto");
+  // La chiave arriva dopo il # del link: resta sul telefono, non passa da nessun server
+  const chiave = decodeURIComponent(location.hash.slice(1));
+  if (!/^[0-9a-f]{40}$/.test(chiave)) {
+    box.innerHTML = '<div class="passo errore"><b>Link incompleto</b>Apri il link completo che ti ha mandato Claude nel thread.</div>';
+  } else {
+    history.replaceState(null, "", location.pathname); // la chiave non resta nella cronologia
+    const url = `${SUPABASE_URL}/rest/v1/rpc/salute_ricevi`;
+    const link = (nome, tipo, ogni, quanti) => "com.HealthExport://automation?" + [
+      ["url", url], ["name", nome], ["headers", `apikey,${SUPABASE_KEY},x-salute-chiave,${chiave}`],
+      ["format", "json"], ["datatype", tipo], ["aggregatedata", "true"], ["interval", "days"],
+      ["syncinterval", ogni], ["syncquantity", String(quanti)], ["enabled", "true"],
+    ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+    box.innerHTML = `
+      <div class="passo"><b>1 · Sonno, battito, HRV, passi</b>Si aggiorna ogni 30 minuti quando il telefono è sbloccato.
+        <a class="bottone" href="${link("Mark Salute", "healthmetrics", "minutes", 30)}">Aggiungi «Mark Salute»</a></div>
+      <div class="passo"><b>2 · Allenamenti</b>Nuoto, basket e tutto quello che registri.
+        <a class="bottone" href="${link("Mark Allenamenti", "workouts", "hours", 1)}">Aggiungi «Mark Allenamenti»</a></div>
+      <small>Se un pulsante non apre l'app, installa prima Health Auto Export dall'App Store e riapri questo link.</small>`;
+  }
+</script>
+</body>
+</html>
