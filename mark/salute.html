@@ -42,7 +42,9 @@
     const url = `${SUPABASE_URL}/rest/v1/rpc/salute_ricevi`;
     const link = (nome, tipo, ogni, quanti) => "com.HealthExport://automation?" + [
       ["url", url], ["name", nome], ["headers", `apikey,${SUPABASE_KEY},x-salute-chiave,${chiave}`],
-      ["format", "json"], ["datatype", tipo], ["aggregatedata", "true"], ["interval", "days"],
+      ["format", "json"], ["datatype", tipo],
+      // aggregazione e intervallo valgono solo per le metriche: sugli allenamenti l'app rifiuta il link
+      ...(tipo === "healthmetrics" ? [["aggregatedata", "true"], ["interval", "days"]] : []),
       ["syncinterval", ogni], ["syncquantity", String(quanti)], ["enabled", "true"],
     ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
     box.innerHTML = `
