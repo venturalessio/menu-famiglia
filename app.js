@@ -1062,15 +1062,6 @@ function renderToday() {
 
 // ---------- Tabellone della settimana ----------
 // Griglia giorni × Pranzo / Cena / Merenda, da guardare d'un colpo o stampare per il frigo.
-const DAY_TONES = ["rosa", "giallo", "verde", "azzurro", "lilla", "pesca", "menta"];
-const MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-const COL_ICONS = {
-  pranzo: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v7a2 2 0 0 0 4 0V3M9 10v11M17 21V3c-2 1.5-3 4-3 7s1 4 3 4"/></svg>`,
-  cena: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>`,
-  merenda: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8c-1.8-1.4-5.2-1.5-6.8.8-1.9 2.6-1 7 1.3 9.9 1.5 1.9 3.3 2.6 5.5 1.7 2.2.9 4 .2 5.5-1.7 2.3-2.9 3.2-7.3 1.3-9.9C17.2 6.5 13.8 6.6 12 8z"/><path d="M12 8c0-2.2.6-3.6 1.8-4.8"/><path d="M13.2 5.2c1.6-1.6 3.6-1.6 4.6-1-.4 1.6-2.4 2.8-4.6 2.4"/></svg>`,
-};
-const CHECK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>`;
-
 function viewSwitch() {
   const b = (id, label) => `<button data-view="${id}" class="${S.weekView === id ? "on" : ""}" aria-pressed="${S.weekView === id}">${label}</button>`;
   return `<div class="seg view-switch no-print">${b("elenco", "Elenco")}${b("tabellone", "Tabellone")}</div>`;
@@ -1086,8 +1077,7 @@ function bindViewSwitch() {
 }
 
 function weekSnacks() {
-  const fruits = N.seasonFruit(parseIso(S.weekStart).getMonth() + 1);
-  return T.weekSnacks(weekDates(S.weekStart), fruits, S.week.plan?.snacks || {});
+  return T.planSnacks(S.weekStart, S.week.plan);
 }
 function snackOf(date) {
   return weekSnacks().find((s) => s.date === date);
@@ -1110,131 +1100,16 @@ function snackRow(date) {
     <div class="title">${esc(s.text)}</div></button>`;
 }
 
-// Mensa in breve per il tabellone: il primo, più il secondo se è uguale per tutte e due
-function schoolBoard(date) {
-  const sc = schoolOf(date);
-  if (!sc) return null;
-  const menus = Object.values(sc).filter((c) => c?.length);
-  if (!menus.length) return null;
-  const name = (courses, re) => courses.find((c) => re.test(c.course))?.name?.toLowerCase() || "";
-  const firsts = [...new Set(menus.map((c) => name(c, /prim|unico/i)))].filter(Boolean);
-  const seconds = [...new Set(menus.map((c) => name(c, /second/i)))].filter(Boolean);
-  const first = firsts.join(" / ");
-  const text = seconds.length === 1 ? [first, seconds[0]].filter(Boolean).join(", ") : first || seconds.join(" / ");
-  return { text, icon: T.dishIcon(first || text, schoolProteins(date)[0]) };
-}
-function capital(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
-
-function boardCell(date, slot, m, sub = "") {
-  if (!m) return `<div class="b-cell empty" role="cell"><span class="b-txt"><span class="b-title">${esc(sub || "—")}</span></span></div>`;
-  const icon = m.takeaway ? "🍕" : T.dishIcon(m.title, m.tags?.protein);
-  return `<button class="b-cell" role="cell" data-meal="${esc(date)}|${esc(slot)}">
-    <span class="b-ico" aria-hidden="true">${icon}</span>
-    <span class="b-txt"><span class="b-title">${esc(m.title)}</span>${sub ? `<span class="b-sub">${esc(sub)}</span>` : ""}</span>
-  </button>`;
-}
-function boardLunch(d) {
-  if (d.sick) return boardCell(d.date, "sick", d.sick.meal, "Bimba a casa");
-  if (isWeekend(d.date)) return boardCell(d.date, "lunch", d.lunch);
-  const school = schoolBoard(d.date);
-  const home = d.lunch ? `A casa: ${d.lunch.title}` : "";
-  if (!school) {
-    if (d.lunch) return boardCell(d.date, "lunch", d.lunch, "Bimbe a mensa");
-    return boardCell(d.date, "lunch", null, "Mensa e fuori casa");
-  }
-  const tag = `<span class="b-tag">Mensa</span>`;
-  const inner = `<span class="b-ico" aria-hidden="true">${school.icon}</span>
-    <span class="b-txt">${tag}<span class="b-title">${esc(capital(school.text))}</span>${home ? `<span class="b-sub">${esc(home)}</span>` : ""}</span>`;
-  return d.lunch
-    ? `<button class="b-cell" role="cell" data-meal="${esc(d.date)}|lunch">${inner}</button>`
-    : `<div class="b-cell" role="cell">${inner}</div>`;
-}
-
-function boardNotes(plan, snacks) {
-  const bal = balanceOf(plan);
-  const n = (k) => bal.rows.find((r) => r.who === "bambine" && r.key === k)?.n || 0;
-  const times = (x) => `${x} ${x === 1 ? "volta" : "volte"}`;
-  const st = T.snackStats(snacks);
-  const notes = [];
-  notes.push(`Proteine delle bimbe${bal.hasSchool ? ", mensa compresa" : ""}: pesce ${times(n("pesce"))}, legumi ${n("legumi")}, uova ${n("uova")}, carne ${n("carne")}.`);
-  notes.push(bal.problems.length
-    ? `Da sistemare ${bal.problems.length === 1 ? "un punto" : `${bal.problems.length} punti`} secondo le linee guida CREA: li trovi nell'Elenco.`
-    : "Settimana equilibrata secondo le linee guida CREA.");
-  if (bal.meals) notes.push(`Verdura in ${bal.withVeg} pasti su ${bal.meals - bal.untagged}, cereali integrali ${times(bal.wholegrain)}.`);
-  notes.push(`Merenda con frutta ${st.fruitDays} giorni su 7${st.sweets ? `, dolce fatto in casa ${times(st.sweets)}` : ""}.`);
-  const out = plan.days.filter((d) => d.dinner?.takeaway).length;
-  if (out) notes.push(`${out === 1 ? "Una sera" : `${out} sere`} di pizza o asporto.`);
-  return notes;
-}
-
-function boardShopping() {
-  const todo = S.items.filter((i) => !i.checked)
-    .sort((a, b) => AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) || a.name.localeCompare(b.name));
-  if (!S.items.length) {
-    return `<p class="b-empty">La lista è ancora vuota.</p>
-      <button class="secondary block no-print" id="b-makelist">Crea la lista della spesa</button>`;
-  }
-  if (!todo.length) return `<p class="b-empty">Tutto preso. Brava famiglia!</p>`;
-  const max = 10;
-  return `<ul class="b-list">${todo.slice(0, max).map((i) => `
-      <li><label><input type="checkbox" data-bcheck="${esc(i.id)}"><span>${esc(i.name)}</span>${i.qty ? `<span class="b-qty">${esc(i.qty)}</span>` : ""}</label></li>`).join("")}
-    </ul>
-    ${todo.length > max ? `<button class="ghost no-print" id="b-allist">Altre ${todo.length - max} voci nella Spesa</button>
-      <p class="b-more print-only">…e altre ${todo.length - max} voci</p>` : ""}`;
-}
-
+// Il disegno del tabellone sta in tabellone.js: lo usa anche la pagina di stampa di Mark
 function boardHtml() {
-  const plan = S.week.plan;
-  const st = settings();
-  const snacks = weekSnacks();
-  const s = parseIso(S.weekStart), e = addDays(s, 6);
-  const range = s.getMonth() === e.getMonth()
-    ? `${s.getDate()} – ${e.getDate()} ${MONTHS[e.getMonth()]}`
-    : `${s.getDate()} ${MONTHS[s.getMonth()]} – ${e.getDate()} ${MONTHS[e.getMonth()]}`;
-  const kids = st.kids.length ? ` · per ${st.kids.join(" e ")}` : "";
-  const today = iso(new Date());
-  const days = plan.days.map((d, i) => {
-    const sn = snacks.find((x) => x.date === d.date);
-    const wd = parseIso(d.date);
-    return `<div class="b-row tone-${DAY_TONES[i % 7]}${d.date === today ? " today" : ""}" role="row">
-      <div class="b-day" role="rowheader"><span class="b-wd">${WEEKDAYS[wd.getDay()].slice(0, 3)}</span><span class="b-num">${wd.getDate()}</span><span class="b-wdl">${WEEKDAYS[wd.getDay()]}</span></div>
-      ${boardLunch(d)}
-      ${d.dinner ? boardCell(d.date, "dinner", d.dinner) : boardCell(d.date, "dinner", null, "Cena fuori")}
-      <button class="b-cell b-snack" role="cell" data-snack="${esc(d.date)}" aria-label="Merenda: ${esc(sn.text)}. Tocca per cambiarla">
-        <span class="b-ico" aria-hidden="true">${sn.icon}</span>
-        <span class="b-txt"><span class="b-title">${esc(sn.text)}</span></span>
-      </button>
-    </div>`;
-  }).join("");
-  return `<section class="board" aria-label="Tabellone della settimana">
-    <header class="b-head">
-      <h2>Menù della settimana</h2>
-      <p>${esc(range)}${esc(kids)}</p>
-    </header>
-    <div class="b-grid" role="table" aria-label="Pasti della settimana">
-      <div class="b-row b-cols" role="row">
-        <span class="b-corner" role="columnheader"><span class="sr-only">Giorno</span></span>
-        <span class="b-col pranzo" role="columnheader">${COL_ICONS.pranzo}Pranzo</span>
-        <span class="b-col cena" role="columnheader">${COL_ICONS.cena}Cena</span>
-        <span class="b-col merenda" role="columnheader">${COL_ICONS.merenda}Merenda</span>
-      </div>
-      ${days}
-    </div>
-    <div class="b-bottom">
-      <section class="b-box b-spesa" aria-labelledby="b-spesa-t">
-        <h3 id="b-spesa-t">Lista della spesa</h3>
-        ${boardShopping()}
-      </section>
-      <section class="b-box b-note" aria-labelledby="b-note-t">
-        <h3 id="b-note-t">Note della settimana</h3>
-        <ul>${boardNotes(plan, snacks).map((t) => `<li>${CHECK_ICON}<span>${esc(t)}</span></li>`).join("")}</ul>
-        <p class="b-hint no-print">Tocca un piatto per la ricetta, una merenda per cambiarla.</p>
-      </section>
-    </div>
-  </section>
-  <div class="actions no-print">
-    <button class="secondary block" id="b-print">Stampa o salva in PDF</button>
-  </div>`;
+  return T.boardHtml({
+    weekStart: S.weekStart,
+    plan: S.week.plan,
+    attendance: S.week.attendance || {},
+    items: S.items,
+    settings: settings(),
+    today: iso(new Date()),
+  });
 }
 
 function bindBoard() {

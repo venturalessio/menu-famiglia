@@ -26,6 +26,15 @@ da `filo-whatsapp`.
 - Lavoro (Outlook, Teams, calendario di lavoro): un'attività programmata del progetto, "Mark · Sentinella lavoro (M365)", gira ogni ora dalle 8 alle 18, lunedì-giovedì. Mette gli avvisi, brevi e senza dati dei clienti, nella tabella `public.mark_avvisi_coda` con la funzione `public.mark_m365_avvisi`; la sentinella li inoltra al giro successivo.
 - `/avvisi_off` mette in pausa, `/avvisi_on` riattiva.
 
+## Tabellone della domenica
+
+- La domenica dalle 19:30 alle 22 il bot chiede alla funzione `mark` (azione `tabellone`) il menù della
+  settimana che inizia il lunedì dopo. Se c'è, apre `stampa.html` (la stessa grafica dell'app) con
+  Chromium senza schermo e manda il PDF A4 come documento. Se manca, lo ricorda una volta con il link
+  all'app e riprova ogni 10 minuti: appena il menù è pronto arriva il PDF.
+- `/tabellone` lo manda subito (la domenica vale già la settimana dopo).
+- Stato in `/var/lib/mark/tabellone.json`; Chromium in `/var/lib/mark/pw`.
+
 ## Sicurezza del server
 
 - Firewall: nessuna connessione in entrata. Accesso con password da SSH spento: si entra solo

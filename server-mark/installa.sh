@@ -9,7 +9,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
 apt-get -y upgrade
-apt-get -y install python3-venv unattended-upgrades ufw curl ffmpeg
+apt-get -y install python3-venv unattended-upgrades ufw curl ffmpeg fonts-noto-color-emoji
 
 # Aggiornamenti di sicurezza automatici, riavvio alle 4:30 se serve
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
@@ -34,6 +34,7 @@ ufw --force enable
 # Utente senza privilegi e chiavi leggibili solo da root e da mark
 id mark >/dev/null 2>&1 || useradd --system --home-dir /var/lib/mark --create-home --shell /usr/sbin/nologin mark
 grep -q '^HF_HOME=' /etc/mark/mark.env || echo 'HF_HOME=/var/lib/mark/hf' >> /etc/mark/mark.env
+grep -q '^PLAYWRIGHT_BROWSERS_PATH=' /etc/mark/mark.env || echo 'PLAYWRIGHT_BROWSERS_PATH=/var/lib/mark/pw' >> /etc/mark/mark.env
 sed -i 's/\r$//' /etc/mark/mark.env
 chown root:mark /etc/mark/mark.env
 chmod 0640 /etc/mark/mark.env
@@ -44,6 +45,10 @@ curl -fsSL "${BASE}/mark_telegram.py" -o /opt/mark/mark_telegram.py
 chmod 0755 /opt/mark/mark_telegram.py
 python3 -m venv /opt/mark/venv
 /opt/mark/venv/bin/pip install --no-cache-dir faster-whisper==1.2.1 "av<16" edge-tts==7.2.3
+# Chromium senza schermo per il PDF del tabellone della domenica (con le sue librerie di sistema)
+/opt/mark/venv/bin/pip install --no-cache-dir playwright==1.65.3
+PLAYWRIGHT_BROWSERS_PATH=/var/lib/mark/pw /opt/mark/venv/bin/playwright install --with-deps chromium
+chown -R mark:mark /var/lib/mark/pw
 # yt-dlp sempre all'ultima versione: YouTube cambia spesso e le versioni vecchie smettono di funzionare
 /opt/mark/venv/bin/pip install --no-cache-dir --upgrade yt-dlp
 sudo -u mark env HF_HOME=/var/lib/mark/hf /opt/mark/venv/bin/python -c \

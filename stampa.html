@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light">
+  <title>Tabellone della settimana</title>
+  <!-- Sul server di Mark non c'è il carattere tondo dell'iPhone: si usa Nunito, il più simile -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=block">
+  <link rel="stylesheet" href="style.css">
+  <style>body { padding: 0; } main { padding: 16px; }</style>
+</head>
+<body>
+  <!-- Pagina usata dal server di Mark per fare il PDF della domenica sera:
+       i dati della settimana arrivano da Mark con window.disegna(dati), qui non si legge nulla. -->
+  <main id="app"><p class="muted center">Questa pagina la usa Mark per stampare il tabellone della settimana.</p></main>
+  <script type="module">
+    import { boardHtml } from "./tabellone.js";
+    window.disegna = async (dati) => {
+      const settings = { adults: ["Alessio", "Elena"], kids: ["Rebecca", "Margherita"], ...(dati.settings || {}) };
+      const main = document.getElementById("app");
+      main.classList.add("wide");
+      main.innerHTML = boardHtml({ ...dati, settings });
+      await document.fonts.ready;
+      return true;
+    };
+    window.__PRONTA = true;
+  </script>
+</body>
+</html>
