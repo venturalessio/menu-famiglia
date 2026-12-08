@@ -9,7 +9,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
 apt-get -y upgrade
-apt-get -y install python3-venv unattended-upgrades ufw curl ffmpeg fonts-noto-color-emoji
+apt-get -y install python3-venv unattended-upgrades ufw curl ffmpeg fonts-noto-color-emoji libatomic1
 
 # Aggiornamenti di sicurezza automatici, riavvio alle 4:30 se serve
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
@@ -45,7 +45,8 @@ curl -fsSL "${BASE}/mark_telegram.py" -o /opt/mark/mark_telegram.py
 chmod 0755 /opt/mark/mark_telegram.py
 python3 -m venv /opt/mark/venv
 /opt/mark/venv/bin/pip install --no-cache-dir faster-whisper==1.2.1 "av<16" edge-tts==7.2.3
-# Chromium senza schermo per il PDF del tabellone della domenica (con le sue librerie di sistema)
+# Chromium senza schermo per il PDF del tabellone della domenica (con le sue librerie di sistema;
+# su Arm il driver di Playwright vuole anche libatomic1, installata sopra)
 /opt/mark/venv/bin/pip install --no-cache-dir playwright==1.65.3
 PLAYWRIGHT_BROWSERS_PATH=/var/lib/mark/pw /opt/mark/venv/bin/playwright install --with-deps chromium
 chown -R mark:mark /var/lib/mark/pw
