@@ -719,6 +719,39 @@ async function mensaRibo(date: string[]): Promise<Record<string, Record<string, 
   return per;
 }
 
+// Dati del tabellone di una settimana (la pagina stampa.html li disegna, il server di Mark ne fa il PDF).
+// Solo quello che serve al foglio: piano, mensa, lista della spesa, nomi di adulti e bambine.
+async function tabelloneSettimana(lunedi: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lunedi) || new Date(`${lunedi}T12:00:00Z`).getUTCDay() !== 1) {
+    throw new Error("La settimana deve iniziare di lunedì (AAAA-MM-GG).");
+  }
+  const fam = await famigliaMark();
+  if (!fam) return { trovato: false, motivo: "Nessuna famiglia trovata nel Menù." };
+  const [w, items]: any[][] = await Promise.all([
+    db(`weeks?select=plan,attendance&household_id=eq.${fam.id}&week_start=eq.${lunedi}&limit=1`),
+    db(`shopping_items?select=id,name,qty,aisle,checked&household_id=eq.${fam.id}&order=created_at.asc&limit=300`),
+  ]);
+  const plan = w[0]?.plan ?? null;
+  const attendance = structuredClone(w[0]?.attendance ?? {});
+  if (!plan?.days?.length) return { trovato: false, settimana: lunedi };
+  // La mensa che l'app non ha ancora salvato si legge da Ribò, come per il menù
+  const feriali = plan.days.map((d: any) => d.date).filter((d: string) => {
+    const g = new Date(`${d}T12:00:00Z`).getUTCDay();
+    return g >= 1 && g <= 5 && !attendance?.[d]?.school;
+  });
+  try {
+    const diretta = await mensaRibo(feriali);
+    for (const [d, sc] of Object.entries(diretta)) attendance[d] = { ...(attendance[d] ?? {}), school: sc };
+  } catch (e) {
+    console.error("tabellone mensa", String(e));
+  }
+  const st = fam.settings ?? {};
+  const settings: Record<string, unknown> = {};
+  if (Array.isArray(st.adults)) settings.adults = st.adults;
+  if (Array.isArray(st.kids)) settings.kids = st.kids;
+  return { trovato: true, settimana: lunedi, dati: { weekStart: lunedi, plan, attendance, items, settings } };
+}
+
 async function menuFamiglia(dal: string, giorni: number) {
   const g = Math.min(7, Math.max(1, Math.trunc(giorni) || 1));
   const oggi = partiRoma(new Date());
@@ -3558,6 +3591,8 @@ Deno.serve(async (req) => {
     switch (body.action) {
       case "pannello":
         return json(await pannelloDati());
+      case "tabellone":
+        return json(await tabelloneSettimana(String(body.settimana ?? "")));
       case "voce_token":
         return json(await voceToken());
       case "voce_attesa":

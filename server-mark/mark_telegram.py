@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 SUPABASE_URL = "https://eameewqpwdanexplsbcp.supabase.co"
@@ -104,6 +104,30 @@ class Telegram:
             risposta = json.load(r)
         if not risposta.get("ok"):
             raise RuntimeError(f"Telegram sendVoice: {risposta.get('description')}")
+
+    def manda_documento(self, chat_id, percorso, nome, didascalia="", silenzioso=False):
+        """Manda un file (il PDF del tabellone) come documento, con didascalia."""
+        confine = uuid.uuid4().hex
+        with open(percorso, "rb") as f:
+            contenuto = f.read()
+        campi = {"chat_id": str(chat_id), "caption": didascalia[:1024],
+                 "disable_notification": "true" if silenzioso else "false"}
+        corpo = b"".join(
+            f"--{confine}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+            for k, v in campi.items()
+        ) + (
+            f"--{confine}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{nome}\"\r\n"
+            f"Content-Type: application/pdf\r\n\r\n"
+        ).encode() + contenuto + f"\r\n--{confine}--\r\n".encode()
+        req = urllib.request.Request(
+            f"{self.base}/sendDocument", data=corpo,
+            headers={"Content-Type": f"multipart/form-data; boundary={confine}"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            risposta = json.load(r)
+        if not risposta.get("ok"):
+            raise RuntimeError(f"Telegram sendDocument: {risposta.get('description')}")
+        return risposta["result"]
 
     def manda_schede(self, chat_id, schede):
         """Schede dei locali: foto con didascalia (nome, nota, link per prenotare) e punto sulla mappa."""
@@ -578,6 +602,11 @@ def gestisci(tg, chiave, codice, memoria, msg, archivio=None):
         }[modo])
         return
 
+    if testo == "/tabellone":
+        # La domenica vale già la settimana che inizia domani
+        manda_tabellone(tg, chiave, chat_id, settimana_del_tabellone(datetime.now(ROMA)), su_richiesta=True)
+        return
+
     if testo in ("/nuova", "/start"):
         memoria.azzera()
         tg.scrivi(chat_id, "Fatto, ricominciamo da capo.")
@@ -713,6 +742,132 @@ def sentinella(tg, chiave, memoria, archivio=None):
         except Exception as e:
             log("sentinella", repr(e))
         time.sleep(OGNI_SECONDI)
+
+# ---------- Tabellone della settimana (domenica sera) ----------
+# La domenica dalle 19:30 Mark manda il PDF del menù della settimana che inizia il giorno dopo.
+# Se il menù non è ancora pronto lo ricorda una volta e riprova ogni 10 minuti fino alle 22.
+# Il PDF nasce dalla stessa pagina dell'app (stampa.html), aperta con Chromium senza schermo.
+
+STAMPA_URL = os.environ.get("MARK_STAMPA_URL", "https://venturalessio.github.io/menu-famiglia/stampa.html")
+APP_URL = "https://venturalessio.github.io/menu-famiglia/"
+FILE_TABELLONE = os.path.join(STATO, "tabellone.json")
+DOMENICA_DA, DOMENICA_A = (19, 30), (22, 0)
+MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+        "settembre", "ottobre", "novembre", "dicembre"]
+
+
+def settimana_del_tabellone(adesso):
+    """Lunedì della settimana da mostrare: la domenica è quella che inizia domani."""
+    giorno = adesso.date()
+    if giorno.weekday() == 6:
+        return (giorno + timedelta(days=1)).isoformat()
+    return (giorno - timedelta(days=giorno.weekday())).isoformat()
+
+
+def intervallo(lunedi):
+    s = date.fromisoformat(lunedi)
+    e = s + timedelta(days=6)
+    if s.month == e.month:
+        return f"{s.day}–{e.day} {MESI[e.month - 1]}"
+    return f"{s.day} {MESI[s.month - 1]} – {e.day} {MESI[e.month - 1]}"
+
+
+def stato_tabellone(valore=None):
+    if valore is None:
+        try:
+            with open(FILE_TABELLONE) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+    os.makedirs(STATO, exist_ok=True)
+    with open(FILE_TABELLONE, "w") as f:
+        json.dump(valore, f)
+    return valore
+
+
+def pdf_tabellone(dati, percorso):
+    """Apre stampa.html, ci disegna i dati e salva il foglio A4 in PDF."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        # Niente sandbox di Chromium: il servizio gira senza privilegi e apre solo la pagina dell'app
+        browser = p.chromium.launch(chromium_sandbox=False)
+        try:
+            pagina = browser.new_page(viewport={"width": 1100, "height": 1500})
+            pagina.goto(STAMPA_URL, wait_until="networkidle", timeout=60_000)
+            pagina.wait_for_function("window.__PRONTA === true", timeout=30_000)
+            pagina.evaluate("(d) => window.disegna(d)", dati)
+            pagina.wait_for_selector(".board", timeout=10_000)
+            pagina.emulate_media(media="print")
+            pagina.pdf(path=percorso, format="A4", print_background=True, prefer_css_page_size=True)
+        finally:
+            browser.close()
+
+
+def manda_tabellone(tg, chiave, chat_id, lunedi, su_richiesta=False):
+    """Manda il PDF. Torna "inviato", "manca" (menù non ancora fatto) o solleva un errore."""
+    try:
+        esito = chiama_funzione(chiave, {"action": "tabellone", "settimana": lunedi}, timeout=120)
+        if not esito.get("trovato"):
+            if su_richiesta:
+                tg.scrivi(chat_id, f"Il menù della settimana {intervallo(lunedi)} non c'è ancora. "
+                                   f"Lo prepari qui: {APP_URL}")
+            return "manca"
+        with tempfile.TemporaryDirectory() as cartella:
+            percorso = os.path.join(cartella, "menu.pdf")
+            pdf_tabellone(esito["dati"], percorso)
+            tg.manda_documento(
+                chat_id, percorso, f"Menù {lunedi}.pdf",
+                f"🗓️ Il menù della settimana {intervallo(lunedi)}, pronto da stampare per il frigo. "
+                f"Per cambiare un piatto o la merenda: {APP_URL}",
+            )
+        return "inviato"
+    except Exception as e:
+        log("tabellone", repr(e))
+        if su_richiesta:
+            tg.scrivi(chat_id, "Non sono riuscito a preparare il PDF del tabellone. "
+                               f"Lo stampi dall'app: Settimana > Tabellone > Stampa. {APP_URL}")
+        raise
+
+
+def giro_tabellone(tg, chiave):
+    chat_id = chat_abbinata()
+    if chat_id is None:
+        return
+    adesso = datetime.now(ROMA)
+    if adesso.weekday() != 6 or not DOMENICA_DA <= (adesso.hour, adesso.minute) < DOMENICA_A:
+        return
+    lunedi = settimana_del_tabellone(adesso)
+    st = stato_tabellone()
+    if st.get("inviato") == lunedi:
+        return
+    try:
+        esito = manda_tabellone(tg, chiave, chat_id, lunedi)
+    except Exception:
+        # Il PDF non viene: una volta sola il link per stamparlo dall'app, poi si riprova in silenzio
+        if st.get("errore") != lunedi:
+            tg.scrivi(chat_id, f"🗓️ Il menù della settimana {intervallo(lunedi)} è pronto, ma il PDF non mi riesce. "
+                               f"Lo stampi dall'app: Settimana > Tabellone > Stampa. {APP_URL}")
+            st["errore"] = lunedi
+            stato_tabellone(st)
+        raise
+    if esito == "inviato":
+        st["inviato"] = lunedi
+    elif st.get("ricordato") != lunedi:
+        tg.scrivi(chat_id, f"🗓️ Il menù della settimana {intervallo(lunedi)} non c'è ancora. "
+                           f"Lo prepari qui e appena è pronto ti mando il PDF da stampare: {APP_URL}")
+        st["ricordato"] = lunedi
+    stato_tabellone(st)
+
+
+def tabellone(tg, chiave):
+    time.sleep(60)
+    while True:
+        try:
+            giro_tabellone(tg, chiave)
+        except Exception as e:
+            log("tabellone", repr(e))
+        time.sleep(OGNI_SECONDI)
+
 
 # ---------- Biblioteca: Mark studia video e pagine ----------
 # La chat mette i link in coda (tabella mark_biblioteca); qui si leggono sottotitoli o parlato
@@ -995,6 +1150,7 @@ def main():
     offset = None
     threading.Thread(target=sentinella, args=(tg, chiave, memoria, archivio), daemon=True).start()
     threading.Thread(target=biblioteca, args=(tg, chiave, memoria), daemon=True).start()
+    threading.Thread(target=tabellone, args=(tg, chiave), daemon=True).start()
     log("Mark su Telegram è partito", "(chat abbinata)" if chat_abbinata() else "(in attesa di abbinamento)")
     while True:
         try:
