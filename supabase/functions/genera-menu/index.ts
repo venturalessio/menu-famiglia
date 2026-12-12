@@ -2,6 +2,7 @@
 // La chiave ANTHROPIC_API_KEY sta nei secret del progetto Supabase, mai nell'app.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Anthropic from "npm:@anthropic-ai/sdk";
+import { eurospinOffers } from "./eurospin.js";
 
 const MODEL = "claude-sonnet-5-5";
 
@@ -298,11 +299,11 @@ async function controllaAccesso(authorization: string): Promise<{ status: number
 export function limitaCampi(b: any) {
   if (!b || typeof b !== "object") return {};
   const testo = (x: any, n: number) => typeof x === "string" ? x.slice(0, n) : x;
-  for (const k of ["pantry", "favorites", "liked", "disliked", "recent", "leftovers", "weekTitles"]) {
+  for (const k of ["pantry", "favorites", "liked", "disliked", "recent", "leftovers", "weekTitles", "offers", "picks", "skip"]) {
     if (b[k] !== undefined) b[k] = (Array.isArray(b[k]) ? b[k] : []).slice(0, 80).map((x: any) => testo(String(x ?? ""), 120));
   }
   for (const k of ["days", "current"]) if (Array.isArray(b[k])) b[k] = b[k].slice(0, 21);
-  for (const k of ["notes", "hint", "problems", "portions", "seasonVeg", "current", "school"]) b[k] = testo(b[k], 2000);
+  for (const k of ["notes", "hint", "problems", "portions", "seasonVeg", "current", "school", "storeName", "store"]) b[k] = testo(b[k], 2000);
   return b;
 }
 
@@ -348,6 +349,23 @@ Deno.serve(async (req) => {
     return json({ result: { schools: result, errors } });
   }
 
+  // Offerte del supermercato di fiducia: niente AI, solo lettura della pagina pubblica dei prodotti
+  if (body.mode === "offers") {
+    if (body.store !== "eurospin") return json({ error: "Per ora le offerte si leggono solo da Eurospin." }, 400);
+    try {
+      const fetchText = async (url: string) => {
+        const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (menu-famiglia)", "Accept-Language": "it-IT,it" }, signal: AbortSignal.timeout(20_000) });
+        if (!r.ok) throw new Error(`Eurospin non risponde (${r.status}).`);
+        return await r.text();
+      };
+      const offers = await eurospinOffers(fetchText, 14);
+      if (!offers.length) return json({ error: "Non ho trovato offerte sul sito Eurospin." }, 502);
+      return json({ result: { store: "eurospin", offers: offers.slice(0, 200), read_at: new Date().toISOString() } });
+    } catch (e) {
+      return json({ error: (e as Error).message || "Sito Eurospin non raggiungibile." }, 502);
+    }
+  }
+
   const prefs = `Dispensa base (già in casa): ${(body.pantry ?? []).join(", ") || "nessuna"}
 Piatti preferiti: ${(body.favorites ?? []).join(", ") || "nessuno ancora"}
 Piatti piaciuti alle bambine: ${(body.liked ?? []).join(", ") || "nessuno segnato"}
@@ -356,7 +374,9 @@ Piatti recenti da non ripetere: ${(body.recent ?? []).join(", ") || "nessuno"}
 Porzioni: ${body.portions || "2 adulti e 2 bambine (10 e 4 anni)"}
 Verdura di stagione questo mese: ${body.seasonVeg || "scegli tu, solo di stagione"}
 Avanzi in frigo da usare nei primi giorni: ${(body.leftovers ?? []).join(", ") || "nessuno"}
-Note della famiglia: ${body.notes || "nessuna"}`;
+Note della famiglia: ${body.notes || "nessuna"}${(body.offers ?? []).length ? `
+Offerte di questa settimana al supermercato di fiducia (${body.storeName || "supermercato"}): ${body.offers.join("; ")}.
+Quando ci stanno bene, preferisci piatti che usano questi prodotti, ma senza forzare: valgono prima le regole di stagione e nutrizione.` : ""}`;
 
   let prompt: string;
   let schema: object;
@@ -365,6 +385,9 @@ Note della famiglia: ${body.notes || "nessuna"}`;
 
 Prepara il menù di questa settimana:
 ${describeWeek(body.days ?? [])}
+${(body.picks ?? []).length ? `
+La famiglia ha scelto questi piatti per la settimana: mettili TUTTI, ognuno una volta, nei giorni adatti (i più lunghi nel weekend), e completa il resto rispettando le regole: ${body.picks.join("; ")}.` : ""}${(body.skip ?? []).length ? `
+Questa settimana NON proporre: ${body.skip.join("; ")}.` : ""}
 
 Restituisci un elemento per ogni giorno, nello stesso ordine, con la stessa data.
 In leftovers_used metti gli avanzi della lista che hai davvero usato.`;
@@ -391,6 +414,15 @@ Altri piatti già in settimana: ${(body.weekTitles ?? []).join(", ")}.
 ${body.school ? `A scuola quel giorno le bambine mangiano: ${body.school}.` : ""}
 ${body.quick ? "Deve essere pronto in massimo 30 minuti." : "Può essere più elaborato."}
 ${body.hint ? `Richiesta: ${body.hint}` : ""}`;
+    schema = mealsSchema;
+  } else if (body.mode === "ideas") {
+    const n = Math.max(4, Math.min(16, Number(body.count) || 12));
+    prompt = `${prefs}
+
+Proponi ${n} piatti diversi tra loro da far scegliere alla famiglia per le cene della prossima settimana (la famiglia dirà sì o no a ciascuno).
+Varia le fonti proteiche seguendo le frequenze settimanali (più legumi e pesce, al massimo 2 di carne rossa o salumi), metà pronti in 30 minuti e qualche piatto da weekend.
+Non ripetere i piatti recenti né quelli già proposti: ${(body.weekTitles ?? []).join(", ") || "nessuno"}.
+Servings = ${body.servings || 4}.`;
     schema = mealsSchema;
   } else if (body.mode === "reserve") {
     prompt = `${prefs}
