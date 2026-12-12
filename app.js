@@ -2,6 +2,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import * as N from "./nutrition.js";
 import * as T from "./tabellone.js";
+import * as C from "./cucina.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -110,10 +111,10 @@ function inPantry(name, pantry) {
 function fmtQty(qty, unit) {
   if (unit === "q.b.") return "q.b.";
   if (!qty) return "";
-  if (unit === "g" && qty >= 1000) return `${+(qty / 1000).toFixed(2)} kg`;
-  if (unit === "ml" && qty >= 1000) return `${+(qty / 1000).toFixed(2)} l`;
+  if (unit === "g" && qty >= 1000) return `${String(+(qty / 1000).toFixed(2)).replace(".", ",")} kg`;
+  if (unit === "ml" && qty >= 1000) return `${String(+(qty / 1000).toFixed(2)).replace(".", ",")} l`;
   const n = Number.isInteger(qty) ? qty : +qty.toFixed(1);
-  return `${n} ${unit === "pz" ? "pz" : unit}`;
+  return `${String(n).replace(".", ",")} ${unit === "pz" ? "pz" : unit}`;
 }
 function toast(msg, ms = 2600) {
   const t = document.getElementById("toast");
@@ -859,7 +860,9 @@ function openMeal(date, slot) {
     else actions.push(`<button class="secondary block" data-act="takeaway">🍕 Stasera pizza o asporto</button>`);
   }
   if (!m.takeaway) {
+    actions.unshift(`<button class="block" data-act="cook">👩‍🍳 Cucina passo passo</button>`);
     actions.push(`<button class="secondary block" data-act="swap">Proponimi un'altra cosa</button>`);
+    actions.push(`<button class="secondary block" data-act="pick">Scegli tra le tue ricette</button>`);
     actions.push(`<button class="ghost" data-act="fav">${recipe?.favorite ? "★ Togli dai preferiti" : "☆ Salva tra i preferiti"}</button>`);
   }
   if (slot === "sick") actions.push(`<button class="danger" data-act="unsick">Togli il pranzo di riserva</button>`);
@@ -867,14 +870,14 @@ function openMeal(date, slot) {
     <p class="muted small">${dayLabel(date)}${date === today ? " · oggi" : ""}</p>
     <h2 style="margin-top:0">${esc(m.title)}</h2>
     ${m.takeaway ? `<p>Serata libera. Il piatto previsto è stato spostato al giorno dopo.</p>` : `
-      <p class="muted">${num(m.minutes)} minuti · ${num(m.servings)} porzioni${m.tags ? ` · ${esc(N.PROTEIN_LABEL[m.tags.protein] || "")}${m.tags.verdura ? " · con verdura" : " · senza verdura"}${m.tags.integrale ? " · integrale" : ""}` : ""}</p>
+      <p class="muted">${num(m.minutes)} minuti${m.tags ? ` · ${esc(N.PROTEIN_LABEL[m.tags.protein] || "")}${m.tags.verdura ? " · con verdura" : " · senza verdura"}${m.tags.integrale ? " · integrale" : ""}` : ""}</p>
       ${m.note ? `<p class="badge warn">${esc(m.note)}</p>` : ""}
       ${slot === "dinner" && schoolText(date) ? `<p class="muted small">A pranzo a scuola: ${esc(schoolText(date))}</p>` : ""}
       ${date <= today ? `<div class="vote"><span class="small">Alle bimbe è piaciuto?</span>
         <button class="chip ${S.voted?.[date + slot] === "up" ? "on" : ""}" data-vote="up">👍 Sì</button>
         <button class="chip ${S.voted?.[date + slot] === "down" ? "on" : ""}" data-vote="down">👎 No</button></div>` : ""}
-      <h3>Ingredienti</h3>
-      <ul>${(m.ingredients || []).map((i) => `<li>${esc(i.name)} <span class="muted">${esc(fmtQty(i.qty, i.unit))}</span></li>`).join("")}</ul>
+      <div class="row between"><h3>Ingredienti</h3>${servingsStepper(m.servings)}</div>
+      <ul id="ingr">${ingredientsHtml(m.ingredients)}</ul>
       <h3>Come si fa</h3>
       <ol>${(m.steps || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`}
     <div class="actions">${actions.join("")}
@@ -884,11 +887,18 @@ function openMeal(date, slot) {
       if (act === "takeaway") await takeaway(date);
       if (act === "undo-takeaway") await undoTakeaway(date);
       if (act === "swap") return swapMeal(date, slot, weekday);
+      if (act === "pick") return pickRecipe(date, slot);
+      if (act === "cook") return openCook(slot === "sick" ? day.sick.meal : day[slot]);
       if (act === "fav") await toggleFavorite(m);
       if (act === "unsick") { delete day.sick; await saveWeek({ plan: S.week.plan }); }
       closeSheet();
       render();
     }));
+    bindServings(root, () => (slot === "sick" ? day.sick.meal : day[slot]), (next) => {
+      if (slot === "sick") day.sick.meal = next; else day[slot] = next;
+      root.querySelector("#ingr").innerHTML = ingredientsHtml(next.ingredients);
+      saveServingsSoon();
+    });
     root.querySelectorAll("[data-vote]").forEach((b) => (b.onclick = async () => {
       await vote(m, b.dataset.vote, date + slot);
       root.querySelectorAll("[data-vote]").forEach((x) => x.classList.toggle("on", x === b));
@@ -926,6 +936,323 @@ async function toggleFavorite(m) {
   S.recipes = [data, ...S.recipes.filter((x) => x.title !== m.title)];
   toast(favorite ? "Salvato tra i preferiti." : "Tolto dai preferiti.");
 }
+
+// ---------- Porzioni per piatto ----------
+function ingredientsHtml(list) {
+  return (list || []).map((i) => `<li>${esc(i.name)} <span class="muted">${esc(fmtQty(i.qty, i.unit))}</span></li>`).join("");
+}
+function servingsStepper(n) {
+  return `<div class="stepper" role="group" aria-label="Porzioni">
+    <button type="button" class="ghost" data-serv="-1" aria-label="Una porzione in meno">−</button>
+    <span><b data-serv-n>${num(n)}</b> porz.</span>
+    <button type="button" class="ghost" data-serv="1" aria-label="Una porzione in più">+</button></div>`;
+}
+// get: il piatto attuale; set: riceve il piatto con le nuove porzioni (ingredienti ricalcolati)
+function bindServings(root, get, set) {
+  root.querySelectorAll("[data-serv]").forEach((b) => (b.onclick = () => {
+    const cur = get();
+    const next = C.withServings(cur, Number(cur.servings || 1) + Number(b.dataset.serv));
+    if (next.servings === Number(cur.servings)) return;
+    set(next);
+    b.closest(".stepper").querySelector("[data-serv-n]").textContent = next.servings;
+  }));
+}
+// Salva poco dopo l'ultimo tocco e, se la lista viene dal menù, la ricalcola
+let servTimer;
+function saveServingsSoon() {
+  clearTimeout(servTimer);
+  servTimer = setTimeout(async () => {
+    await saveWeek({ plan: S.week.plan });
+    if (S.items.some((i) => i.source === "menu")) await buildShoppingList({ quiet: true });
+    else if (S.tab !== "spesa") render();
+  }, 700);
+}
+
+// ---------- Scegli tra le tue ricette ----------
+function usableRecipes() {
+  return S.recipes.filter((r) => {
+    const v = r.data?.votes || {};
+    const rejected = (v.down || 0) >= 2 && (v.down || 0) > (v.up || 0);
+    return !rejected && (r.data?.ingredients?.length || r.data?.steps?.length);
+  }).sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+}
+function recipePickRows(list) {
+  if (!list.length) return `<p class="muted small">Nessuna ricetta trovata.</p>`;
+  return list.slice(0, 60).map((r) => `<button type="button" class="pick-row" data-pick="${esc(r.id)}">
+    <b>${r.favorite ? "★ " : ""}${esc(r.title)}</b>
+    <span class="muted small">${r.data?.minutes ? `${num(r.data.minutes)} min` : ""}${voteText(r)}</span></button>`).join("");
+}
+function pickRecipe(date, slot) {
+  const day = findDay(date);
+  const cur = slot === "sick" ? day.sick.meal : day[slot];
+  const all = usableRecipes().filter((r) => r.title !== cur?.title);
+  openSheet(`
+    <h2 style="margin-top:0">Scegli tra le tue ricette</h2>
+    <p class="muted small">${esc(dayLabel(date))} · ${slot === "dinner" ? "cena" : "pranzo"}. Le porzioni restano ${num(cur?.servings)}.</p>
+    <input id="pick-q" type="search" placeholder="Cerca per nome o ingrediente" autocomplete="off" enterkeyhint="search">
+    <div class="pick-list" id="pick-list">${recipePickRows(all)}</div>
+    <div class="actions"><button class="ghost" data-close>Annulla</button></div>`, (root) => {
+    const bindRows = () => root.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = async () => {
+      const r = S.recipes.find((x) => x.id === b.dataset.pick);
+      const m = C.recipeAsMeal(r, cur);
+      if (slot === "sick") day.sick.meal = m; else day[slot] = m;
+      await saveWeek({ plan: S.week.plan });
+      await rememberRecipes({ days: [{ date, lunch: slot === "lunch" ? m : null, dinner: slot === "dinner" ? m : null }] });
+      closeSheet();
+      render();
+      toast(`"${r.title}" nel menù. Ricordati di aggiornare la lista della spesa.`);
+    }));
+    root.querySelector("#pick-q").oninput = (e) => {
+      root.querySelector("#pick-list").innerHTML = recipePickRows(C.searchRecipes(all, e.target.value));
+      bindRows();
+    };
+    bindRows();
+  });
+}
+
+// Da Ricette: metti una ricetta in un giorno della settimana che si sta guardando
+function placeRecipe(r) {
+  const days = S.week?.plan?.days;
+  if (!days?.length) return toast("Prima crea il menù della settimana, poi puoi metterci le tue ricette.", 4000);
+  const today = iso(new Date());
+  const btn = (d, slot) => {
+    const m = d[slot];
+    return `<button type="button" class="pick-row" data-place="${esc(d.date)}|${slot}">
+      <b>${slot === "lunch" ? "Pranzo" : "Cena"}</b><span class="muted small">${m ? `al posto di ${esc(m.title)}` : "libero"}</span></button>`;
+  };
+  openSheet(`
+    <h2 style="margin-top:0">Metti nel menù</h2>
+    <p class="muted small">${esc(r.title)}: scegli il giorno.</p>
+    ${days.filter((d) => d.date >= today || S.weekStart > today).map((d) => `
+      <div class="card"><div class="muted small">${esc(dayLabel(d.date))}</div>${btn(d, "lunch")}${btn(d, "dinner")}</div>`).join("")
+      || `<p class="muted">Questa settimana è finita: passa alla prossima dalla Settimana.</p>`}
+    <div class="actions"><button class="ghost" data-close>Annulla</button></div>`, (root) => {
+    root.querySelectorAll("[data-place]").forEach((b) => (b.onclick = async () => {
+      const [date, slot] = b.dataset.place.split("|");
+      const day = findDay(date);
+      const m = C.recipeAsMeal(r, day[slot] || { servings: settings().adults.length + settings().kids.length });
+      day[slot] = m;
+      await saveWeek({ plan: S.week.plan });
+      await rememberRecipes({ days: [{ date, lunch: slot === "lunch" ? m : null, dinner: slot === "dinner" ? m : null }] });
+      closeSheet();
+      render();
+      toast(`"${r.title}": ${dayLabel(date).toLowerCase()}, ${slot === "lunch" ? "pranzo" : "cena"}.`);
+    }));
+  });
+}
+
+// ---------- Ai fornelli: un passaggio alla volta, timer, schermo acceso ----------
+const K = { meal: null, step: 0, ticked: new Set(), timers: [], wake: null, audio: null, tick: null, seq: 0 };
+function cookEl() {
+  let el = document.getElementById("cook");
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = "cook";
+  el.className = "cook hidden";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", "Cucina passo passo");
+  document.body.appendChild(el);
+  el.addEventListener("click", onCookClick);
+  // scorri a sinistra / destra per cambiare passaggio
+  let x0 = null, y0 = 0;
+  el.addEventListener("pointerdown", (e) => { if (e.target.closest(".cook-body")) { x0 = e.clientX; y0 = e.clientY; } });
+  el.addEventListener("pointerup", (e) => {
+    if (x0 === null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) cookGo(dx < 0 ? 1 : -1);
+  });
+  return el;
+}
+function openCook(m) {
+  if (!m) return;
+  closeSheet();
+  if (K.meal?.title !== m.title) { K.step = 0; K.ticked = new Set(); }
+  K.meal = m;
+  const el = cookEl();
+  el.classList.remove("hidden");
+  el.getBoundingClientRect();
+  el.classList.add("open");
+  document.body.classList.add("cooking");
+  keepAwake(true);
+  renderCook();
+  startTick();
+}
+function closeCook() {
+  const el = cookEl();
+  el.classList.remove("open");
+  document.body.classList.remove("cooking");
+  keepAwake(false);
+  setTimeout(() => { if (!el.classList.contains("open")) el.classList.add("hidden"); }, 420);
+  renderPill();
+}
+function cookSteps() { return K.meal?.steps || []; }
+function cookGo(d) {
+  const n = cookSteps().length;
+  const next = Math.max(0, Math.min(n, K.step + d));
+  if (next === K.step) return;
+  K.step = next;
+  renderCook(d);
+}
+function timersHtml() {
+  const now = Date.now();
+  return K.timers.map((t) => {
+    const left = (t.end - now) / 1000;
+    return `<span class="chip timer ${left <= 0 ? "ring" : ""}" data-timer="${t.id}">
+      <button type="button" class="t-go" data-k="goto" data-step="${t.step}">⏱ <b data-left>${left <= 0 ? "Tempo!" : C.clock(left)}</b> · passo ${t.step}</button>
+      <button type="button" class="t-x" data-k="stop" data-id="${t.id}" aria-label="Ferma il timer del passo ${t.step}">×</button></span>`;
+  }).join("");
+}
+function renderCook(dir = 0) {
+  const el = cookEl();
+  const m = K.meal, steps = cookSteps(), n = steps.length, p = K.step;
+  const t = p > 0 ? C.stepTimer(steps[p - 1]) : null;
+  const running = t && K.timers.some((x) => x.step === p);
+  el.innerHTML = `
+    <div class="cook-top">
+      <button type="button" class="ghost" data-k="close">Chiudi</button>
+      <div class="cook-title">${esc(m.title)}</div>
+      <span class="muted small cook-count">${p === 0 ? "Prepara" : `${p} di ${n}`}</span>
+    </div>
+    <div class="cook-progress" aria-hidden="true"><span style="width:${n ? (p / n) * 100 : 100}%"></span></div>
+    <div class="cook-timers" id="cook-timers">${timersHtml()}</div>
+    <div class="cook-body ${dir > 0 ? "from-right" : dir < 0 ? "from-left" : ""}" aria-live="polite">
+      ${p === 0 ? `
+        <h2>Prepara gli ingredienti</h2>
+        <p class="muted small">${num(m.servings)} porzioni${m.minutes ? ` · circa ${num(m.minutes)} minuti` : ""}. Tocca quelli che hai già sul piano.</p>
+        <ul class="cook-ingr">${(m.ingredients || []).map((i, k) => `
+          <li><button type="button" data-k="tick" data-i="${k}" class="${K.ticked.has(k) ? "on" : ""}" aria-pressed="${K.ticked.has(k)}">
+            <span class="dot" aria-hidden="true"></span><span class="grow">${esc(i.name)}</span><span class="muted">${esc(fmtQty(i.qty, i.unit))}</span></button></li>`).join("")}</ul>
+        ${n ? "" : `<p class="muted">Questa ricetta non ha passaggi scritti.</p>`}`
+      : `<p class="cook-step-n">Passo ${p}</p><p class="cook-step">${esc(steps[p - 1])}</p>`}
+    </div>
+    <div class="cook-actions">
+      ${t ? `<button type="button" class="secondary block" data-k="timer" ${running ? "disabled" : ""}>⏱ ${running ? "Timer avviato" : `Avvia timer · ${esc(t.label)}`}</button>` : ""}
+      <div class="row">
+        <button type="button" class="secondary grow" data-k="prev" ${p === 0 ? "disabled" : ""}>Indietro</button>
+        <button type="button" class="grow" data-k="next">${p === n ? "Fatto" : p === 0 ? "Inizia" : "Avanti"}</button>
+      </div>
+    </div>`;
+}
+function onCookClick(e) {
+  const b = e.target.closest("[data-k]");
+  if (!b) return;
+  const k = b.dataset.k;
+  if (k === "close") return closeCook();
+  if (k === "prev") return cookGo(-1);
+  if (k === "next") {
+    if (K.step >= cookSteps().length) { closeCook(); return toast("Buon appetito!"); }
+    return cookGo(1);
+  }
+  if (k === "tick") {
+    const i = Number(b.dataset.i);
+    if (K.ticked.has(i)) K.ticked.delete(i); else K.ticked.add(i);
+    b.classList.toggle("on");
+    b.setAttribute("aria-pressed", String(K.ticked.has(i)));
+    return;
+  }
+  if (k === "timer") {
+    const t = C.stepTimer(cookSteps()[K.step - 1]);
+    if (!t) return;
+    unlockAudio();
+    K.timers.push({ id: ++K.seq, step: K.step, end: Date.now() + t.seconds * 1000, text: cookSteps()[K.step - 1] });
+    renderCook();
+    return startTick();
+  }
+  if (k === "goto") { K.step = Number(b.dataset.step); return renderCook(); }
+  if (k === "stop") {
+    K.timers = K.timers.filter((t) => t.id !== Number(b.dataset.id));
+    renderCook();
+    return renderPill();
+  }
+}
+// Un solo orologio per tutti i timer: aggiorna i numeri, suona alla fine
+function startTick() {
+  if (K.tick) return;
+  K.tick = setInterval(() => {
+    const now = Date.now();
+    for (const t of K.timers) {
+      if (!t.rang && t.end <= now) { t.rang = true; ring(t); }
+    }
+    const box = document.getElementById("cook-timers");
+    if (box && document.body.classList.contains("cooking")) {
+      if (box.children.length !== K.timers.length) box.innerHTML = timersHtml();
+      K.timers.forEach((t, i) => {
+        const chip = box.children[i];
+        const left = (t.end - now) / 1000;
+        chip.querySelector("[data-left]").textContent = left <= 0 ? "Tempo!" : C.clock(left);
+        chip.classList.toggle("ring", left <= 0);
+      });
+    }
+    renderPill();
+    if (!K.timers.length && !document.body.classList.contains("cooking")) { clearInterval(K.tick); K.tick = null; }
+  }, 250);
+}
+function unlockAudio() {
+  try {
+    K.audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (K.audio.state === "suspended") K.audio.resume();
+  } catch { /* nessun suono: resta l'avviso a schermo */ }
+}
+function ring(t) {
+  try {
+    const a = K.audio;
+    if (a) {
+      for (let i = 0; i < 3; i++) {
+        const o = a.createOscillator(), g = a.createGain();
+        o.frequency.value = 880;
+        const at = a.currentTime + i * 0.45;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.4, at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+        o.connect(g).connect(a.destination);
+        o.start(at); o.stop(at + 0.32);
+      }
+    }
+  } catch { /* niente */ }
+  navigator.vibrate?.([300, 120, 300]);
+  toast(`⏱ Tempo! Passo ${t.step}: ${t.text.slice(0, 60)}${t.text.length > 60 ? "…" : ""}`, 6000);
+}
+// Fuori dalla cucina, i timer accesi restano in una pillola sopra la barra
+function renderPill() {
+  let pill = document.getElementById("cook-pill");
+  const show = K.timers.length && !document.body.classList.contains("cooking");
+  if (!show) { pill?.remove(); return; }
+  if (!pill) {
+    pill = document.createElement("button");
+    pill.id = "cook-pill";
+    pill.type = "button";
+    pill.className = "cook-pill";
+    pill.onclick = () => openCook(K.meal);
+    document.body.appendChild(pill);
+  }
+  const t = [...K.timers].sort((a, b) => a.end - b.end)[0];
+  const left = (t.end - Date.now()) / 1000;
+  pill.classList.toggle("ring", left <= 0);
+  pill.textContent = `⏱ ${left <= 0 ? "Tempo!" : C.clock(left)} · torna ai fornelli`;
+}
+// Schermo sempre acceso mentre si cucina (dove il telefono lo permette)
+async function keepAwake(on) {
+  try {
+    if (on && !K.wake && navigator.wakeLock) {
+      K.wake = await navigator.wakeLock.request("screen");
+      K.wake.addEventListener("release", () => { K.wake = null; });
+    } else if (!on && K.wake) {
+      await K.wake.release();
+      K.wake = null;
+    }
+  } catch { K.wake = null; }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && document.body.classList.contains("cooking")) keepAwake(true);
+});
+document.addEventListener("keydown", (e) => {
+  if (!document.body.classList.contains("cooking")) return;
+  if (e.key === "ArrowRight") cookGo(1);
+  if (e.key === "ArrowLeft") cookGo(-1);
+  if (e.key === "Escape") closeCook();
+});
 
 async function swapMeal(date, slot, weekday) {
   const day = findDay(date);
@@ -1132,7 +1459,7 @@ function bindBoard() {
 }
 
 // ---------- Fase 3: lista della spesa ----------
-async function buildShoppingList() {
+async function buildShoppingList({ quiet = false } = {}) {
   const plan = S.week.plan;
   const st = settings();
   const acc = new Map();
@@ -1173,9 +1500,42 @@ async function buildShoppingList() {
   const { data, error } = rows.length ? await sb.from("shopping_items").insert(rows).select() : { data: [] };
   if (error) return toast(error.message);
   S.items = [...S.items.filter((i) => i.source !== "menu"), ...data];
-  S.tab = "spesa";
+  if (!quiet) S.tab = "spesa";
   render();
-  toast(`Lista pronta: ${rows.length} voci, frutta di stagione compresa (circa ${fruit.kg} kg).`, 4000);
+  toast(quiet ? "Porzioni salvate: lista della spesa ricalcolata." : `Lista pronta: ${rows.length} voci, frutta di stagione compresa (circa ${fruit.kg} kg).`, quiet ? 2600 : 4000);
+}
+
+// Sopra la lista: i pasti della settimana con le porzioni, cambiabili con un tocco
+function listMeals() {
+  const today = iso(new Date());
+  const days = (S.week?.plan?.days || []).filter((d) => d.date >= today);
+  const out = [];
+  for (const d of days) for (const slot of ["lunch", "dinner"]) {
+    const m = d[slot];
+    if (m && !m.takeaway) out.push({ d, slot, m });
+  }
+  return out;
+}
+function listMealsHtml() {
+  const meals = listMeals();
+  if (!meals.length || !S.items.some((i) => i.source === "menu")) return "";
+  return `<details class="card" id="list-meals" ${S.mealsOpen ? "open" : ""}>
+    <summary><b>I pasti di questa lista</b> <span class="muted small">${meals.length === 1 ? "1 pasto" : `${meals.length} pasti`}</span></summary>
+    <p class="muted small">Ospiti o qualcuno fuori? Cambia le porzioni: la lista si ricalcola.</p>
+    ${meals.map(({ d, slot, m }) => `<div class="row between list-meal" data-lm="${esc(d.date)}|${slot}">
+      <div class="grow"><div class="muted small">${esc(dayLabel(d.date))} · ${slot === "lunch" ? "pranzo" : "cena"}</div><div>${esc(m.title)}</div></div>
+      ${servingsStepper(m.servings)}</div>`).join("")}
+  </details>`;
+}
+function bindListMeals() {
+  const box = document.getElementById("list-meals");
+  if (!box) return;
+  box.ontoggle = (e) => { S.mealsOpen = e.target.open; };
+  box.querySelectorAll("[data-lm]").forEach((row) => {
+    const [date, slot] = row.dataset.lm.split("|");
+    const day = findDay(date);
+    bindServings(row, () => day[slot], (next) => { day[slot] = next; saveServingsSoon(); });
+  });
 }
 
 async function addItem(name, aisle, source, qty = null) {
@@ -1197,6 +1557,7 @@ function renderShopping() {
       <input name="name" class="grow" placeholder="Aggiungi qualcosa…" autocomplete="off">
       <button type="submit">+</button>
     </form>
+    ${listMealsHtml()}
     <h2>Lista ${todo ? `<span class="badge">${todo} da prendere</span>` : ""}</h2>
     ${groups.length ? groups.map((g) => `
       <div class="card"><div class="muted small">${esc(g.a)}</div>
@@ -1218,6 +1579,7 @@ function renderShopping() {
     </details>`;
 
   document.getElementById("low").ontoggle = (e) => { S.lowOpen = e.target.open; };
+  bindListMeals();
   document.getElementById("add").onsubmit = (e) => {
     e.preventDefault();
     const name = e.target.name.value.trim();
@@ -1291,35 +1653,57 @@ function openImport() {
 }
 
 function renderRecipes() {
-  const fav = S.recipes.filter((r) => r.favorite);
-  const others = S.recipes.filter((r) => !r.favorite).slice(0, 40);
+  const q = S.recipeQuery || "";
+  const found = C.searchRecipes(S.recipes, q);
+  const fav = found.filter((r) => r.favorite);
+  const others = found.filter((r) => !r.favorite).slice(0, q ? 60 : 40);
   const row = (r) => `<div class="card tap" data-recipe="${esc(r.id)}">
     <div class="row between"><b class="grow">${esc(r.title)}</b>${r.favorite ? "★" : ""}</div>
     <div class="muted small">${r.data?.minutes ? `${num(r.data.minutes)} min · ` : ""}${r.last_used ? `ultima volta ${esc(r.last_used.split("-").reverse().join("/"))}` : ""}${voteText(r)}</div></div>`;
   app().innerHTML = `
     <div class="actions"><button class="secondary block" id="import">＋ Aggiungi una ricetta da un link o da un testo</button></div>
+    <input id="rq" type="search" placeholder="Cerca per nome o ingrediente" value="${esc(q)}" autocomplete="off" enterkeyhint="search" style="margin-top:12px">
+    <div id="rlist">${recipeListHtml(fav, others, q, row)}</div>`;
+  const bindList = () => app().querySelectorAll("[data-recipe]").forEach((el) => (el.onclick = () => openRecipe(S.recipes.find((x) => x.id === el.dataset.recipe))));
+  document.getElementById("rq").oninput = (e) => {
+    S.recipeQuery = e.target.value;
+    const f = C.searchRecipes(S.recipes, S.recipeQuery);
+    document.getElementById("rlist").innerHTML = recipeListHtml(f.filter((r) => r.favorite), f.filter((r) => !r.favorite).slice(0, 60), S.recipeQuery, row);
+    bindList();
+  };
+  document.getElementById("import").onclick = openImport;
+  bindList();
+}
+
+function recipeListHtml(fav, others, q, row) {
+  if (q && !fav.length && !others.length) return `<p class="muted small">Nessuna ricetta con "${esc(q)}".</p>`;
+  return `
     <h2>Preferiti</h2>
     ${fav.length ? fav.map(row).join("") : `<p class="muted small">Ancora nessuno. Apri un piatto del menù e tocca "Salva tra i preferiti": l'app lo riproporrà più spesso.</p>`}
     <h2>Fatti di recente</h2>
     ${others.length ? others.map(row).join("") : `<p class="muted small">Qui compaiono i piatti dei menù generati.</p>`}`;
-  document.getElementById("import").onclick = openImport;
-  app().querySelectorAll("[data-recipe]").forEach((el) => (el.onclick = () => {
-    const r = S.recipes.find((x) => x.id === el.dataset.recipe);
+}
+
+function openRecipe(r) {
     const m = r.data || {};
     openSheet(`
       <h2 style="margin-top:0">${esc(r.title)}</h2>
       ${m.minutes ? `<p class="muted">${num(m.minutes)} minuti · ${num(m.servings)} porzioni</p>` : ""}
       <h3>Ingredienti</h3><ul>${(m.ingredients || []).map((i) => `<li>${esc(i.name)} <span class="muted">${esc(fmtQty(i.qty, i.unit))}</span></li>`).join("")}</ul>
       <h3>Come si fa</h3><ol>${(m.steps || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
-      <div class="actions"><button class="secondary block" id="fav">${r.favorite ? "Togli dai preferiti" : "Salva tra i preferiti"}</button>
+      <div class="actions">
+      ${m.steps?.length ? `<button class="block" id="cook">👩‍🍳 Cucina passo passo</button>` : ""}
+      <button class="secondary block" id="place">Metti nel menù</button>
+      <button class="secondary block" id="fav">${r.favorite ? "Togli dai preferiti" : "Salva tra i preferiti"}</button>
       <button class="ghost" data-close>Chiudi</button></div>`, (root) => {
       root.querySelector("#fav").onclick = async () => {
         await toggleFavorite({ ...m, title: r.title });
         closeSheet();
         render();
       };
+      root.querySelector("#place").onclick = () => placeRecipe(r);
+      root.querySelector("#cook")?.addEventListener("click", () => openCook({ ...m, title: r.title }));
     });
-  }));
 }
 
 // ---------- Fase 1: impostazioni famiglia ----------
