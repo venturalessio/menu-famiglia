@@ -9,6 +9,11 @@ Web-app per iPhone che pianifica colazioni, pranzi e cene della settimana e prep
 - **Spesa:** lista generata dal menù, raggruppata per reparto, senza i prodotti della dispensa base; si spunta in tempo reale da due telefoni.
 - **Imprevisti:** "Stasera pizza o asporto" sposta le cene in avanti di un giorno; "Bimba a casa" aggiunge un pranzo di riserva fatto con ingredienti a lunga conservazione.
 
+## Ai fornelli (dicembre 2026)
+- **Cucina passo passo** (`cucina.js`): un passaggio alla volta a caratteri grandi, si scorre col dito, schermo sempre acceso (Wake Lock), ingredienti da spuntare. Se il passaggio dice un tempo ("10-12 minuti", "mezz'ora") c'è il pulsante del timer; i timer restano accesi anche fuori dalla cucina, in una pillola sopra la barra.
+- **Porzioni per piatto:** + e − nel piatto o sopra la lista della spesa; gli ingredienti si ricalcolano dall'originale e la lista si aggiorna.
+- **Le tue ricette nel menù:** "Scegli tra le tue ricette" al posto di un piatto (i bocciati non compaiono), "Metti nel menù" da Ricette, ricerca per nome o ingrediente.
+
 ## Il nutrizionista (novembre 2026)
 - **Regole CREA 2018 nel codice** (`nutrition.js`): frequenze settimanali di pesce, legumi, uova, carne, salumi e formaggi per adulti e bambine, verdura a ogni pasto, integrali almeno 3 volte.
 - **Mensa Ribò:** la funzione legge da riboscuola.it il menù delle scuole scelte in Famiglia (Fiorini, Casa del Bosco) e lo salva nella settimana (`attendance[data].school`). Per le bambine il conto vale su mensa + casa.
