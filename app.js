@@ -1253,10 +1253,10 @@ function placeRecipe(r) {
 // ---------- Ai fornelli: un passaggio alla volta, timer, schermo acceso ----------
 const K = { meal: null, step: 0, ticked: new Set(), timers: [], wake: null, audio: null, tick: null, seq: 0 };
 function cookEl() {
-  let el = document.getElementById("cook");
+  let el = document.getElementById("cook-view");
   if (el) return el;
   el = document.createElement("div");
-  el.id = "cook";
+  el.id = "cook-view";
   el.className = "cook hidden";
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-modal", "true");
@@ -1973,7 +1973,7 @@ function openRecipe(r) {
         <input name="b" class="grow" placeholder="Nuovo ricettario (es. Veloci, Natale)" autocomplete="off" maxlength="40">
         <button type="submit" class="secondary">Aggiungi</button></form>
       <div class="actions">
-      ${m.steps?.length ? `<button class="block" id="cook">👩‍🍳 Cucina passo passo</button>` : ""}
+      ${m.steps?.length ? `<button class="block" id="cook-btn">👩‍🍳 Cucina passo passo</button>` : ""}
       <button class="secondary block" id="place">Metti nel menù</button>
       <button class="secondary block" id="fav">${r.favorite ? "Togli dai preferiti" : "Salva tra i preferiti"}</button>
       <button class="ghost" data-close>Chiudi</button></div>`, (root) => {
@@ -1999,7 +1999,7 @@ function openRecipe(r) {
         bindBooks();
         toast(`"${r.title}" nel ricettario ${name}.`);
       };
-      root.querySelector("#cook")?.addEventListener("click", () => openCook({ ...m, title: r.title }));
+      root.querySelector("#cook-btn")?.addEventListener("click", () => openCook({ ...m, title: r.title }));
     });
 }
 
