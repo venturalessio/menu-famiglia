@@ -516,3 +516,43 @@ body.cooking { overflow: hidden; }
 }
 @media print { .cook, .cook-pill { display: none !important; } }
 body.cooking .toast { bottom: auto; top: calc(64px + var(--safe-t)); }
+
+/* ---------- Offerte del supermercato ---------- */
+.offer { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 99px; padding: 1px 7px; white-space: nowrap; vertical-align: 1px; }
+.offer-row { padding: 6px 0; border-top: 1px solid var(--line); }
+.offer-row:first-of-type { border-top: 0; }
+.offer-row button { font-size: 22px; min-width: 44px; }
+#offers summary { cursor: pointer; }
+.chips.books { margin-top: 10px; }
+
+/* ---------- Scorri e scegli ---------- */
+.swipe-stack { position: relative; flex: 1; margin: 8px 0 12px; min-height: 0; }
+.swipe-item {
+  position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end;
+  background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 22px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.10); overflow: hidden;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+  transition: transform 260ms var(--ease-out), opacity 260ms;
+}
+.swipe-item.dragging { transition: none; cursor: grabbing; }
+.swipe-item.gone { opacity: 0; }
+.swipe-next { transform: scale(0.95) translateY(10px); opacity: 0.7; }
+.swipe-item h2 { margin: 0 0 6px; font-size: 26px; line-height: 1.2; letter-spacing: -0.015em; }
+.swipe-item p { margin: 4px 0; }
+.swipe-icon { font-size: 92px; line-height: 1; text-align: center; margin: auto 0; }
+.swipe-stamp {
+  position: absolute; top: 22px; padding: 4px 12px; border: 3px solid; border-radius: 10px;
+  font-weight: 800; font-size: 22px; text-transform: uppercase; opacity: 0; transition: opacity 120ms;
+}
+.swipe-stamp.yes { left: 22px; color: var(--accent); transform: rotate(-12deg); }
+.swipe-stamp.no { right: 22px; color: var(--danger); transform: rotate(12deg); }
+.swipe-item[data-hint="y"] .swipe-stamp.yes, .swipe-item[data-hint="n"] .swipe-stamp.no { opacity: 1; }
+.swipe-done { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 20px; }
+.swipe-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; }
+.swipe-actions .block { flex: 1; }
+.swipe-btn { width: 68px; height: 68px; border-radius: 99px; font-size: 28px; padding: 0; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); }
+.swipe-btn.no { color: var(--danger); }
+.swipe-btn.yes { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .swipe-item { transition: opacity 150ms; }
+}

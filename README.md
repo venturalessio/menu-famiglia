@@ -14,6 +14,11 @@ Web-app per iPhone che pianifica colazioni, pranzi e cene della settimana e prep
 - **Porzioni per piatto:** + e − nel piatto o sopra la lista della spesa; gli ingredienti si ricalcolano dall'originale e la lista si aggiorna.
 - **Le tue ricette nel menù:** "Scegli tra le tue ricette" al posto di un piatto (i bocciati non compaiono), "Metti nel menù" da Ricette, ricerca per nome o ingrediente.
 
+- **Scorri e scegli:** prima di generare il menù, proposte da scorrere (a destra sì, a sinistra no), anche dai due telefoni; i sì entrano nel menù, i no restano fuori (`settings.picks`, modalità `ideas` della funzione).
+- **Ricettari:** raccolte di ricette (`recipes.data.books`) da filtrare in Ricette.
+- **Supermercato di fiducia (Eurospin):** la funzione legge la pagina pubblica dei prodotti in offerta (`genera-menu/eurospin.js`, modalità `offers`, al massimo ogni 2 giorni per telefono). Il menù preferisce i prodotti in offerta quando ci stanno bene; in Spesa le voci in offerta hanno il prezzo e c'è l'elenco delle offerte da aggiungere.
+- **Condividi da iPhone:** `?ricetta=<link>` apre "Aggiungi una ricetta" già compilato (per un Comando iOS); nel foglio c'è anche Incolla.
+
 ## Il nutrizionista (novembre 2026)
 - **Regole CREA 2018 nel codice** (`nutrition.js`): frequenze settimanali di pesce, legumi, uova, carne, salumi e formaggi per adulti e bambine, verdura a ogni pasto, integrali almeno 3 volte.
 - **Mensa Ribò:** la funzione legge da riboscuola.it il menù delle scuole scelte in Famiglia (Fiorini, Casa del Bosco) e lo salva nella settimana (`attendance[data].school`). Per le bambine il conto vale su mensa + casa.

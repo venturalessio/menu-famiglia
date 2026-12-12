@@ -60,3 +60,28 @@ test("ricetta salvata nel menù con le porzioni del piatto che sostituisce", () 
   assert.equal(m.ingredients[0].qty, 8);
   assert.equal(m.tags.protein, "uova");
 });
+
+test("scorri e scegli: sì di uno, no di chiunque", () => {
+  const picks = { cards: [{ title: "A" }, { title: "B" }, { title: "C" }, { title: "D" }],
+    votes: { alessio: { A: "y", B: "y", C: "n" }, elena: { B: "n", D: "y" } } };
+  assert.deepEqual(C.pickResults(picks), { yes: ["A", "D"], no: ["B", "C"] });
+  assert.deepEqual(C.cardsToVote(picks, "elena").map((c) => c.title), ["A", "C"]);
+  assert.deepEqual(C.cardsToVote(picks, "nuovo").length, 4);
+  assert.deepEqual(C.pickResults(null), { yes: [], no: [] });
+});
+
+test("carte: proposte e preferiti alternati, senza doppioni", () => {
+  const ideas = ["a", "b", "c", "d", "e", "f"].map((t) => ({ title: t }));
+  const fav = [{ title: "F1" }, { title: "c" }, { title: "F3" }];
+  assert.deepEqual(C.mixCards(ideas, fav).map((c) => c.title), ["a", "b", "c", "F1", "d", "e", "f", "F3"]);
+  const card = C.cardOf({ title: "X", minutes: 20, tags: { protein: "pesce" }, ingredients: [{ name: "a" }] }, true);
+  assert.deepEqual(card, { title: "X", minutes: 20, protein: "pesce", ingredients: ["a"], fav: true });
+});
+
+test("ricettari", () => {
+  const R = [{ data: { books: ["Veloci", "Natale"] } }, { data: { books: ["Veloci"] } }, { data: {} }];
+  assert.deepEqual(C.allBooks(R), ["Natale", "Veloci"]);
+  assert.deepEqual(C.toggleBook(["Veloci"], "Natale"), ["Veloci", "Natale"]);
+  assert.deepEqual(C.toggleBook(["Veloci"], "Veloci"), []);
+  assert.deepEqual(C.toggleBook(undefined, "  "), []);
+});

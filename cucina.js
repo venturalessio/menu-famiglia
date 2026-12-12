@@ -102,3 +102,50 @@ export function recipeAsMeal(recipe, current) {
   if (d.note) meal.note = d.note;
   return current?.servings ? withServings(meal, current.servings) : meal;
 }
+
+// ---------- Scorri e scegli ----------
+// picks = { week, cards: [{ title, … }], votes: { persona: { titolo: "y" | "n" } } }
+// Un piatto entra se qualcuno ha detto sì e nessuno no; esce se qualcuno ha detto no.
+export function pickResults(picks) {
+  const votes = Object.values(picks?.votes || {});
+  const yes = [], no = [];
+  for (const c of picks?.cards || []) {
+    const v = votes.map((x) => x[c.title]).filter(Boolean);
+    if (v.includes("n")) no.push(c.title);
+    else if (v.includes("y")) yes.push(c.title);
+  }
+  return { yes, no };
+}
+// Le carte che questa persona non ha ancora votato
+export function cardsToVote(picks, who) {
+  const mine = picks?.votes?.[who] || {};
+  return (picks?.cards || []).filter((c) => !mine[c.title]);
+}
+// Carta leggera da un piatto (proposta AI o ricetta salvata)
+export function cardOf(m, fav = false) {
+  return {
+    title: m.title, minutes: m.minutes || null, protein: m.tags?.protein || "",
+    ingredients: (m.ingredients || []).map((i) => i.name).slice(0, 6), fav,
+  };
+}
+// Mescola le proposte nuove con qualche preferito, alternandoli
+export function mixCards(ideas, favorites, maxFav = 4) {
+  const out = [], f = favorites.slice(0, maxFav);
+  ideas.forEach((c, i) => { out.push(c); if (i % 3 === 2 && f.length) out.push(f.shift()); });
+  out.push(...f);
+  const seen = new Set();
+  return out.filter((c) => !seen.has(c.title) && seen.add(c.title));
+}
+
+// ---------- Ricettari ----------
+export function allBooks(recipes) {
+  const s = new Set();
+  for (const r of recipes || []) for (const b of r.data?.books || []) if (b) s.add(b);
+  return [...s].sort((a, b) => a.localeCompare(b, "it"));
+}
+export function toggleBook(books, name) {
+  const n = String(name || "").trim().slice(0, 40);
+  if (!n) return books || [];
+  const list = books || [];
+  return list.includes(n) ? list.filter((x) => x !== n) : [...list, n];
+}

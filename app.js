@@ -3,6 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import * as N from "./nutrition.js";
 import * as T from "./tabellone.js";
 import * as C from "./cucina.js";
+import * as O from "./offerte.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -42,6 +43,8 @@ const DEFAULT_SETTINGS = {
     5: "Rebecca a nuoto dopo la scuola: si cena più tardi",
   },
   leftovers: [],
+  // supermercato di fiducia: "" oppure "eurospin" (offerte della settimana nel menù e in Spesa)
+  store: "",
 };
 
 // ---------- Stato ----------
@@ -221,6 +224,14 @@ async function boot() {
   await loadHousehold(mem[0].household_id);
   subscribe();
   render();
+  // Arrivo dal foglio Condividi (Comando iOS): ?ricetta=<link>
+  const shared = new URLSearchParams(location.search).get("ricetta");
+  if (shared) {
+    history.replaceState(null, "", location.pathname);
+    S.tab = "ricette";
+    render();
+    openImport(shared.match(/https?:\/\/\S+/)?.[0] || shared);
+  }
 }
 
 async function loadHousehold(id) {
@@ -441,7 +452,32 @@ function aiContext() {
     seasonVeg: N.seasonVeg(parseIso(S.weekStart).getMonth() + 1),
     leftovers: st.leftovers || [],
     notes: st.notes,
+    ...(st.store ? { offers: O.offersForAI(currentOffers()), storeName: STORES[st.store] || st.store } : {}),
   };
+}
+
+// ---------- Supermercato di fiducia: offerte della settimana ----------
+const STORES = { eurospin: "Eurospin" };
+function offersCache() {
+  try { return JSON.parse(localStorage.getItem("offerte") || "null"); } catch { return null; }
+}
+function currentOffers() {
+  const st = settings(), c = offersCache();
+  return st.store && c?.store === st.store ? c.offers || [] : [];
+}
+// Le offerte si leggono al massimo ogni 2 giorni (niente AI: solo la pagina pubblica del supermercato)
+let offersLoading = null;
+async function loadOffers(force = false) {
+  const st = settings();
+  if (!st.store) return [];
+  const c = offersCache();
+  const fresh = c?.store === st.store && Date.now() - Date.parse(c.read_at) < 2 * 86400e3;
+  if (fresh && !force) return c.offers;
+  offersLoading ||= callAI({ mode: "offers", store: st.store })
+    .then((res) => { localStorage.setItem("offerte", JSON.stringify(res)); return res.offers; })
+    .catch((e) => { if (force) toast(e.message, 4000); return c?.offers || []; })
+    .finally(() => { offersLoading = null; });
+  return offersLoading;
 }
 
 // ---------- Mensa ----------
@@ -607,10 +643,16 @@ async function generateWeek() {
       schedule: st.schedule?.[wd] || "",
     };
   });
+  if (st.store) {
+    S.busy = `Guardo le offerte ${STORES[st.store] || ""}…`;
+    render();
+    await loadOffers();
+  }
+  const chosen = st.picks?.week === S.weekStart ? C.pickResults(st.picks) : { yes: [], no: [] };
   S.busy = "Sto preparando il menù della settimana…";
   render();
   try {
-    const res = await callAI({ mode: "week", days, ...aiContext() });
+    const res = await callAI({ mode: "week", days, ...aiContext(), picks: chosen.yes.slice(0, 9), skip: chosen.no });
     const plan = {
       days: weekDates(S.weekStart).map((date, i) => {
         const d = res.days.find((x) => x.date === date) || res.days[i] || {};
@@ -749,6 +791,7 @@ function planningHtml() {
       </div>`;
     }).join("")}
     ${chipEditor("leftovers", "Avanzi in frigo", "Cosa è rimasto (es. mezza zucca, ceci aperti): il menù lo usa nei primi giorni.")}
+    ${swipeSummaryHtml()}
     <div class="actions"><button class="block" id="gen">Genera il menù</button>
       <button class="ghost" id="school">Rileggi il menù della mensa</button></div>
     <p class="muted small center">Casa = pranzo a casa · Porta = pranzo da portare · Fuori = mensa o ristorante</p>`;
@@ -771,6 +814,7 @@ function bindPlanning() {
     renderWeek();
   }));
   document.getElementById("gen").onclick = generateWeek;
+  document.getElementById("swipe").onclick = openSwipe;
   document.getElementById("school").onclick = async () => {
     S.busy = "Leggo il menù della mensa…";
     render();
@@ -935,6 +979,171 @@ async function toggleFavorite(m) {
   if (error) return toast(error.message);
   S.recipes = [data, ...S.recipes.filter((x) => x.title !== m.title)];
   toast(favorite ? "Salvato tra i preferiti." : "Tolto dai preferiti.");
+}
+
+// ---------- Scorri e scegli: i piatti della settimana con un sì o un no ----------
+function me() { return S.session?.user?.email || "io"; }
+function swipeSummaryHtml() {
+  const p = settings().picks;
+  const mine = p?.week === S.weekStart;
+  const r = mine ? C.pickResults(p) : { yes: [], no: [] };
+  const who = mine ? Object.keys(p.votes || {}).length : 0;
+  const todo = mine ? C.cardsToVote(p, me()).length : 0;
+  return `<div class="card swipe-card-entry">
+    <b>Scegliete i piatti</b>
+    <p class="muted small">${mine && r.yes.length
+      ? `${r.yes.length} piatti scelti${who > 1 ? " in due" : ""}: entrano nel menù. ${todo ? `Ti mancano ${todo} piatti da guardare.` : ""}`
+      : "Scorri le proposte: a destra sì, a sinistra no. Anche Elena può farlo dal suo telefono; i sì entrano nel menù, i no restano fuori."}</p>
+    <button type="button" class="secondary block" id="swipe">${mine && !todo ? "Rivedi le scelte" : "👆 Scorri e scegli"}</button>
+  </div>`;
+}
+const W = { cards: [], i: 0, votes: {}, saveTimer: null };
+async function openSwipe() {
+  let p = settings().picks;
+  if (p?.week !== S.weekStart || !p.cards?.length) {
+    S.busy = "Preparo le proposte da scorrere…";
+    render();
+    try {
+      await loadOffers();
+      const st = settings();
+      const since = iso(addDays(parseIso(S.weekStart), -14));
+      const favs = S.recipes.filter((r) => r.favorite && !(r.last_used && r.last_used >= since)).map((r) => C.cardOf({ ...r.data, title: r.title }, true));
+      const res = await callAI({ mode: "ideas", count: 12, servings: st.adults.length + st.kids.length, ...aiContext(), weekTitles: favs.map((c) => c.title) });
+      p = { week: S.weekStart, cards: C.mixCards((res.meals || []).map((m) => C.cardOf(m)), favs), votes: {} };
+      await saveSettings({ picks: p });
+    } catch (e) {
+      S.busy = null;
+      render();
+      return toast(e.message, 5000);
+    }
+    S.busy = null;
+    render();
+  }
+  W.cards = C.cardsToVote(p, me());
+  if (!W.cards.length) W.cards = p.cards; // tutto votato: si possono rivedere
+  W.i = 0;
+  W.votes = { ...(p.votes?.[me()] || {}) };
+  const el = swipeEl();
+  el.classList.remove("hidden");
+  el.getBoundingClientRect();
+  el.classList.add("open");
+  document.body.classList.add("cooking");
+  renderSwipe();
+}
+function swipeEl() {
+  let el = document.getElementById("swipe-view");
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = "swipe-view";
+  el.className = "cook swipe hidden";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", "Scorri e scegli");
+  document.body.appendChild(el);
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-w]");
+    if (!b) return;
+    if (b.dataset.w === "close") closeSwipe();
+    else if (b.dataset.w === "undo") swipeUndo();
+    else swipeVote(b.dataset.w === "y" ? "y" : "n");
+  });
+  // trascina la carta: oltre 100 px (o con uno slancio) vale come voto
+  let x0 = null, t0 = 0, dx = 0;
+  el.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest(".swipe-top");
+    if (!card) return;
+    card.setPointerCapture(e.pointerId);
+    x0 = e.clientX; t0 = e.timeStamp; dx = 0;
+    card.classList.add("dragging");
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    const card = el.querySelector(".swipe-top");
+    card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+    card.dataset.hint = dx > 40 ? "y" : dx < -40 ? "n" : "";
+  });
+  const end = (e) => {
+    if (x0 === null) return;
+    const v = dx / Math.max(1, e.timeStamp - t0); // px/ms
+    x0 = null;
+    const card = el.querySelector(".swipe-top");
+    card?.classList.remove("dragging");
+    if (Math.abs(dx) > 100 || Math.abs(v) > 0.6 && Math.abs(dx) > 30) swipeVote(dx > 0 ? "y" : "n");
+    else if (card) { card.style.transform = ""; card.dataset.hint = ""; }
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  return el;
+}
+function swipeCardHtml(c, top) {
+  return `<article class="swipe-item ${top ? "swipe-top" : "swipe-next"}" aria-label="${esc(c.title)}">
+    <div class="swipe-icon" aria-hidden="true">${T.dishIcon(c.title, c.protein)}</div>
+    <h2>${esc(c.title)}</h2>
+    <p class="muted">${c.minutes ? `${num(c.minutes)} minuti` : ""}${c.protein ? ` · ${esc(N.PROTEIN_LABEL[c.protein] || "")}` : ""}${c.fav ? " · ★ preferito" : ""}</p>
+    ${c.ingredients?.length ? `<p class="small muted">${c.ingredients.map(esc).join(", ")}</p>` : ""}
+    <span class="swipe-stamp yes" aria-hidden="true">Sì</span><span class="swipe-stamp no" aria-hidden="true">No</span>
+  </article>`;
+}
+function renderSwipe() {
+  const el = swipeEl();
+  const c = W.cards[W.i], next = W.cards[W.i + 1];
+  const yes = Object.values(W.votes).filter((v) => v === "y").length;
+  el.innerHTML = `
+    <div class="cook-top">
+      <button type="button" class="ghost" data-w="close">Fine</button>
+      <div class="cook-title">Scorri e scegli</div>
+      <span class="muted small cook-count">${c ? `${W.i + 1} di ${W.cards.length}` : ""}</span>
+    </div>
+    <p class="muted small center">A destra sì, a sinistra no · ${yes} sì finora</p>
+    <div class="swipe-stack">
+      ${c ? `${next ? swipeCardHtml(next, false) : ""}${swipeCardHtml(c, true)}` : `<div class="swipe-done">
+        <h2>Fatto!</h2><p>${yes} piatti scelti. Entrano nel menù quando tocchi <b>Genera il menù</b>.</p></div>`}
+    </div>
+    <div class="swipe-actions">
+      ${c ? `<button type="button" class="swipe-btn no" data-w="n" aria-label="No">✕</button>
+      <button type="button" class="ghost" data-w="undo" ${W.i ? "" : "disabled"}>Indietro</button>
+      <button type="button" class="swipe-btn yes" data-w="y" aria-label="Sì">♥</button>`
+      : `<button type="button" class="block" data-w="close">Torna alla settimana</button>`}
+    </div>`;
+}
+function swipeVote(v) {
+  const c = W.cards[W.i];
+  if (!c) return;
+  W.votes[c.title] = v;
+  const card = swipeEl().querySelector(".swipe-top");
+  if (card) {
+    card.classList.add("gone");
+    card.style.transform = `translateX(${v === "y" ? 120 : -120}vw) rotate(${v === "y" ? 18 : -18}deg)`;
+  }
+  W.i++;
+  setTimeout(renderSwipe, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220);
+  saveSwipeSoon();
+}
+function swipeUndo() {
+  if (!W.i) return;
+  W.i--;
+  delete W.votes[W.cards[W.i].title];
+  renderSwipe();
+  saveSwipeSoon();
+}
+// Si salvano i voti di questa persona, senza toccare quelli dell'altra
+function saveSwipeSoon() {
+  clearTimeout(W.saveTimer);
+  W.saveTimer = setTimeout(() => {
+    const p = settings().picks || {};
+    saveSettings({ picks: { ...p, votes: { ...(p.votes || {}), [me()]: { ...W.votes } } } });
+  }, 500);
+}
+function closeSwipe() {
+  clearTimeout(W.saveTimer);
+  const p = settings().picks || {};
+  if (p.week === S.weekStart) saveSettings({ picks: { ...p, votes: { ...(p.votes || {}), [me()]: { ...W.votes } } } });
+  const el = swipeEl();
+  el.classList.remove("open");
+  document.body.classList.remove("cooking");
+  setTimeout(() => { if (!el.classList.contains("open")) el.classList.add("hidden"); }, 420);
+  render();
 }
 
 // ---------- Porzioni per piatto ----------
@@ -1538,6 +1747,24 @@ function bindListMeals() {
   });
 }
 
+function offersCardHtml(offers) {
+  const st = settings();
+  if (!st.store) return "";
+  const name = STORES[st.store] || st.store;
+  const c = offersCache();
+  const food = offers.map((o, i) => ({ o, i })).filter(({ o }) => O.offersForAI([o]).length).slice(0, 40);
+  return `<details class="card" id="offers" ${S.offersOpen ? "open" : ""}>
+    <summary><b>Offerte ${esc(name)}</b> <span class="muted small">${offers.length ? `${food.length} da cucinare` : "le leggo…"}</span></summary>
+    ${offers.length ? `<p class="muted small">Le più scontate prima. Tocca + per metterle in lista. Il menù nuovo le usa quando ci stanno bene.</p>
+      ${food.map(({ o, i }) => `<div class="row between offer-row">
+        <div class="grow"><div>${esc(o.name)} <span class="muted small">${esc(o.size || "")}</span></div>
+          <div class="small"><b>${esc(O.priceText({ price: o.price }))}</b>${o.fullPrice ? ` <s class="muted">${esc(O.priceText({ price: o.fullPrice }))}</s>` : ""}${o.until ? ` <span class="muted">· fino al ${esc(o.until.slice(0, 5))}</span>` : ""}</div></div>
+        <button type="button" class="ghost" data-offer="${i}" aria-label="Metti in lista ${esc(o.name)}">＋</button></div>`).join("")}
+      <p class="muted small">Prezzi dal sito ${esc(name)}${c?.read_at ? `, letti il ${esc(new Date(c.read_at).toLocaleDateString("it-IT"))}` : ""}: possono cambiare da negozio a negozio.</p>
+      <button type="button" class="ghost" id="offers-refresh">Aggiorna le offerte</button>` : ""}
+  </details>`;
+}
+
 async function addItem(name, aisle, source, qty = null) {
   if (S.items.some((i) => !i.checked && norm(i.name) === norm(name))) return toast(`"${name}" è già in lista.`);
   const { data, error } = await sb.from("shopping_items")
@@ -1552,6 +1779,12 @@ function renderShopping() {
   const groups = AISLES.map((a) => ({ a, items: S.items.filter((i) => (AISLES.includes(i.aisle) ? i.aisle : "Altro") === a) }))
     .filter((g) => g.items.length);
   const todo = S.items.filter((i) => !i.checked).length;
+  const offers = currentOffers();
+  if (st.store && !offers.length) loadOffers().then((o) => { if (o.length && S.tab === "spesa") render(); });
+  const badge = (name) => {
+    const o = offers.length ? O.matchOffer(name, offers) : null;
+    return o ? ` <span class="offer" title="${esc(`${o.name} ${o.size}: ${O.priceText(o)}`)}">🏷️ ${esc(O.priceText({ price: o.price }))}</span>` : "";
+  };
   app().innerHTML = `
     <form id="add" class="row">
       <input name="name" class="grow" placeholder="Aggiungi qualcosa…" autocomplete="off">
@@ -1564,11 +1797,12 @@ function renderShopping() {
         ${g.items.sort((x, y) => x.checked - y.checked || x.name.localeCompare(y.name)).map((i) => `
           <label class="list-item ${i.checked ? "done" : ""}">
             <input type="checkbox" data-check="${i.id}" ${i.checked ? "checked" : ""}>
-            <span class="name grow">${esc(i.name)}</span>
+            <span class="name grow">${esc(i.name)}${i.checked ? "" : badge(i.name)}</span>
             <span class="qty">${esc(i.qty || "")}</span>
           </label>`).join("")}
       </div>`).join("") : `<div class="card muted">La lista è vuota. Dalla Settimana tocca "Crea la lista della spesa".</div>`}
     ${S.items.some((i) => i.checked) ? `<div class="actions"><button class="secondary block" id="clear">Togli le voci spuntate</button></div>` : ""}
+    ${offersCardHtml(offers)}
     <details class="card" ${S.lowOpen ? "open" : ""} id="low">
       <summary><b>Sta finendo qualcosa?</b> <span class="muted small">Colazione e dispensa</span></summary>
       <p class="muted small">Tocca cosa manca a casa: entra in lista.</p>
@@ -1580,6 +1814,15 @@ function renderShopping() {
 
   document.getElementById("low").ontoggle = (e) => { S.lowOpen = e.target.open; };
   bindListMeals();
+  app().querySelectorAll("[data-offer]").forEach((b) => (b.onclick = () => {
+    const o = offers[Number(b.dataset.offer)];
+    addItem(o.name, "Altro", "offerta", o.size || null);
+  }));
+  document.getElementById("offers-refresh")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    await loadOffers(true);
+    render();
+  });
   document.getElementById("add").onsubmit = (e) => {
     e.preventDefault();
     const name = e.target.name.value.trim();
@@ -1614,18 +1857,28 @@ function voteText(r) {
 }
 
 // Ricetta da un sito (o testo incollato): la funzione la adatta alla famiglia e finisce tra i preferiti
-function openImport() {
+function openImport(prefill = "") {
   openSheet(`
     <h2 style="margin-top:0">Aggiungi una ricetta</h2>
     <p class="muted small">Incolla il link di un sito di ricette, oppure il testo (da Instagram copia la descrizione). La adatto alle vostre porzioni e la metto tra i preferiti.</p>
     <form id="imp">
       <label>Link</label>
-      <input name="url" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+      <div class="row"><input name="url" class="grow" type="url" inputmode="url" placeholder="https://…" autocomplete="off" value="${esc(prefill)}">
+        ${navigator.clipboard?.readText ? `<button type="button" class="secondary" id="paste">Incolla</button>` : ""}</div>
       <label>Oppure il testo</label>
       <textarea name="text" placeholder="Ingredienti e procedimento…"></textarea>
       <div class="actions"><button class="block" type="submit">Aggiungi</button>
         <button class="ghost" type="button" data-close>Annulla</button></div>
     </form>`, (root) => {
+    root.querySelector("#paste")?.addEventListener("click", async () => {
+      try {
+        const t = (await navigator.clipboard.readText()).trim();
+        const url = t.match(/https?:\/\/\S+/)?.[0];
+        if (url) root.querySelector("[name=url]").value = url;
+        else if (t) root.querySelector("[name=text]").value = t;
+        else toast("Negli appunti non c'è niente.");
+      } catch { toast("Non posso leggere gli appunti: tieni premuto nel campo e scegli Incolla."); }
+    });
     root.querySelector("#imp").onsubmit = async (e) => {
       e.preventDefault();
       const url = e.target.url.value.trim(), text = e.target.text.value.trim();
@@ -1654,7 +1907,10 @@ function openImport() {
 
 function renderRecipes() {
   const q = S.recipeQuery || "";
-  const found = C.searchRecipes(S.recipes, q);
+  const books = C.allBooks(S.recipes);
+  if (S.book && !books.includes(S.book)) S.book = null;
+  const inBook = (list) => (S.book ? list.filter((r) => r.data?.books?.includes(S.book)) : list);
+  const found = inBook(C.searchRecipes(S.recipes, q));
   const fav = found.filter((r) => r.favorite);
   const others = found.filter((r) => !r.favorite).slice(0, q ? 60 : 40);
   const row = (r) => `<div class="card tap" data-recipe="${esc(r.id)}">
@@ -1663,15 +1919,19 @@ function renderRecipes() {
   app().innerHTML = `
     <div class="actions"><button class="secondary block" id="import">＋ Aggiungi una ricetta da un link o da un testo</button></div>
     <input id="rq" type="search" placeholder="Cerca per nome o ingrediente" value="${esc(q)}" autocomplete="off" enterkeyhint="search" style="margin-top:12px">
+    ${books.length ? `<div class="chips books" role="group" aria-label="Ricettari">
+      <button type="button" class="chip ${S.book ? "" : "on"}" data-book="">Tutte</button>
+      ${books.map((b) => `<button type="button" class="chip ${S.book === b ? "on" : ""}" data-book="${esc(b)}">📒 ${esc(b)}</button>`).join("")}</div>` : ""}
     <div id="rlist">${recipeListHtml(fav, others, q, row)}</div>`;
   const bindList = () => app().querySelectorAll("[data-recipe]").forEach((el) => (el.onclick = () => openRecipe(S.recipes.find((x) => x.id === el.dataset.recipe))));
   document.getElementById("rq").oninput = (e) => {
     S.recipeQuery = e.target.value;
-    const f = C.searchRecipes(S.recipes, S.recipeQuery);
+    const f = inBook(C.searchRecipes(S.recipes, S.recipeQuery));
     document.getElementById("rlist").innerHTML = recipeListHtml(f.filter((r) => r.favorite), f.filter((r) => !r.favorite).slice(0, 60), S.recipeQuery, row);
     bindList();
   };
-  document.getElementById("import").onclick = openImport;
+  document.getElementById("import").onclick = () => openImport();
+  app().querySelectorAll("[data-book]").forEach((b) => (b.onclick = () => { S.book = b.dataset.book || null; renderRecipes(); }));
   bindList();
 }
 
@@ -1684,6 +1944,22 @@ function recipeListHtml(fav, others, q, row) {
     ${others.length ? others.map(row).join("") : `<p class="muted small">Qui compaiono i piatti dei menù generati.</p>`}`;
 }
 
+function booksChips(r) {
+  const all = [...new Set([...C.allBooks(S.recipes), ...(r.data?.books || [])])];
+  if (!all.length) return `<span class="muted small">Nessun ricettario ancora: creane uno qui sotto.</span>`;
+  return all.map((b) => `<button type="button" class="chip ${r.data?.books?.includes(b) ? "on" : ""}" data-rbook="${esc(b)}" aria-pressed="${!!r.data?.books?.includes(b)}">📒 ${esc(b)}</button>`).join("");
+}
+async function setBooks(r, books) {
+  const { data, error } = await sb.from("recipes").upsert(
+    { household_id: S.household.id, title: r.title, data: { ...(r.data || {}), books }, favorite: !!r.favorite, last_used: r.last_used || null },
+    { onConflict: "household_id,title" },
+  ).select().single();
+  if (error) { toast(error.message); return r; }
+  S.recipes = S.recipes.map((x) => (x.title === r.title ? data : x));
+  if (S.tab === "ricette") renderRecipes(); // i ricettari nuovi compaiono tra i filtri
+  return data;
+}
+
 function openRecipe(r) {
     const m = r.data || {};
     openSheet(`
@@ -1691,6 +1967,11 @@ function openRecipe(r) {
       ${m.minutes ? `<p class="muted">${num(m.minutes)} minuti · ${num(m.servings)} porzioni</p>` : ""}
       <h3>Ingredienti</h3><ul>${(m.ingredients || []).map((i) => `<li>${esc(i.name)} <span class="muted">${esc(fmtQty(i.qty, i.unit))}</span></li>`).join("")}</ul>
       <h3>Come si fa</h3><ol>${(m.steps || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+      <h3>Ricettari</h3>
+      <div class="chips" id="rbooks">${booksChips(r)}</div>
+      <form id="newbook" class="row" style="margin-top:8px">
+        <input name="b" class="grow" placeholder="Nuovo ricettario (es. Veloci, Natale)" autocomplete="off" maxlength="40">
+        <button type="submit" class="secondary">Aggiungi</button></form>
       <div class="actions">
       ${m.steps?.length ? `<button class="block" id="cook">👩‍🍳 Cucina passo passo</button>` : ""}
       <button class="secondary block" id="place">Metti nel menù</button>
@@ -1702,6 +1983,22 @@ function openRecipe(r) {
         render();
       };
       root.querySelector("#place").onclick = () => placeRecipe(r);
+      const bindBooks = () => root.querySelectorAll("[data-rbook]").forEach((b) => (b.onclick = async () => {
+        r = await setBooks(r, C.toggleBook(r.data?.books, b.dataset.rbook));
+        root.querySelector("#rbooks").innerHTML = booksChips(r);
+        bindBooks();
+      }));
+      bindBooks();
+      root.querySelector("#newbook").onsubmit = async (e) => {
+        e.preventDefault();
+        const name = e.target.b.value.trim();
+        if (!name) return;
+        e.target.reset();
+        if (!r.data?.books?.includes(name)) r = await setBooks(r, C.toggleBook(r.data?.books, name));
+        root.querySelector("#rbooks").innerHTML = booksChips(r);
+        bindBooks();
+        toast(`"${r.title}" nel ricettario ${name}.`);
+      };
       root.querySelector("#cook")?.addEventListener("click", () => openCook({ ...m, title: r.title }));
     });
 }
@@ -1765,6 +2062,9 @@ function renderSettings() {
     <p class="muted small">Sport, impegni, cene tardi: il menù ne tiene conto (piatti più veloci o pronti prima).</p>
     ${[1, 2, 3, 4, 5, 6, 0].map((wd) => `<label>${WEEKDAYS[wd]}</label>
       <input data-sched="${wd}" value="${esc(st.schedule?.[wd] || "")}" placeholder="Niente di particolare">`).join("")}
+    <h2>Supermercato di fiducia</h2>
+    <p class="muted small">Leggo le offerte della settimana dal sito: il menù le usa quando ci stanno bene e in Spesa vedi cosa è in offerta.</p>
+    <div class="seg" role="group" aria-label="Supermercato di fiducia">${[["", "Nessuno"], ["eurospin", "Eurospin"]].map(([v, l]) => `<button type="button" data-store="${v}" class="${(st.store || "") === v ? "on" : ""}">${l}</button>`).join("")}</div>
     ${chipEditor("pantry", "Dispensa base", "Sempre in casa: non entrano nella lista del menù. Quando finiscono, segnale in Spesa.")}
     ${chipEditor("breakfast", "Colazione", "Sempre gli stessi prodotti: li aggiungi alla spesa quando finiscono.")}
     <h2>Pranzi di riserva</h2>
@@ -1782,6 +2082,14 @@ function renderSettings() {
       <button class="ghost" id="logout">Esci</button></div>`;
 
   bindChipEditor(renderSettings);
+  app().querySelectorAll("[data-store]").forEach((b) => (b.onclick = async () => {
+    await saveSettings({ store: b.dataset.store });
+    renderSettings();
+    if (b.dataset.store) {
+      const o = await loadOffers(true);
+      if (o.length) toast(`Offerte ${STORES[b.dataset.store]}: ${o.length} prodotti alimentari in offerta questa settimana.`, 4000);
+    }
+  }));
   document.getElementById("save").onclick = async () => {
     const adults = [...app().querySelectorAll("[data-adult]")].map((i) => i.value.trim()).filter(Boolean);
     const kids = document.getElementById("kids").value.split(",").map((s) => s.trim()).filter(Boolean);
