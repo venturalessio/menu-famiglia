@@ -1,0 +1,57 @@
+name: Controlli
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test di funzioni e server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Test JavaScript (node)
+        run: node --test $(ls tests/*.test.mjs | grep -v alexa)
+      - name: Test Alexa (deno)
+        run: deno test -A tests/alexa.test.mjs
+      - name: Test server Mark (python)
+        run: |
+          pip install pytest
+          python -m pytest -q tests/
+
+  app:
+    name: Prova completa dell'app (iPhone finto)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Installa Playwright e Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+      - name: Prova l'app
+        run: node tests/e2e/run.mjs screenshot
+      - name: Screenshot (anche se fallisce)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-app
+          path: screenshot/
+          if-no-files-found: ignore

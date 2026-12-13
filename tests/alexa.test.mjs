@@ -10,6 +10,9 @@ const dir = new URL("./fixtures-alexa/", import.meta.url);
 const chain = readFileSync(new URL("chain.pem", dir), "utf8");
 const badchain = readFileSync(new URL("badchain.pem", dir), "utf8");
 const chiave = readFileSync(new URL("leaf.key", dir), "utf8");
+// I certificati finti valgono dal 17/11 al 7/12/2026: i test usano una data fissa dentro quel periodo,
+// così non scadono da soli (la scadenza vera si prova con il 2099 più sotto).
+const ORA = new Date("2026-11-25T12:00:00Z");
 const firma = (corpo) => createSign("RSA-SHA256").update(corpo).sign(chiave, "base64");
 
 test("url del certificato: solo s3.amazonaws.com/echo.api/ in https", () => {
@@ -27,24 +30,24 @@ test("url del certificato: solo s3.amazonaws.com/echo.api/ in https", () => {
 
 test("firma giusta passa, corpo cambiato no", async () => {
   const corpo = '{"request":{"type":"LaunchRequest"}}';
-  assert.equal(await controllaFirma(chain, firma(corpo), corpo), null);
-  assert.equal(await controllaFirma(chain, firma(corpo), corpo + " "), "firma sbagliata");
-  assert.equal(await controllaFirma(chain, "", corpo), "firma mancante");
-  assert.equal(await controllaFirma(chain, "abc", corpo), "firma sbagliata");
+  assert.equal(await controllaFirma(chain, firma(corpo), corpo, ORA), null);
+  assert.equal(await controllaFirma(chain, firma(corpo), corpo + " ", ORA), "firma sbagliata");
+  assert.equal(await controllaFirma(chain, "", corpo, ORA), "firma mancante");
+  assert.equal(await controllaFirma(chain, "abc", corpo, ORA), "firma sbagliata");
 });
 
 test("certificato non di Alexa, scaduto o vuoto: rifiutato", async () => {
   const corpo = "{}";
-  assert.equal(await controllaFirma(badchain, firma(corpo), corpo), "certificato non di Alexa");
+  assert.equal(await controllaFirma(badchain, firma(corpo), corpo, ORA), "certificato non di Alexa");
   assert.equal(await controllaFirma(chain, firma(corpo), corpo, new Date("2099-01-01")), "certificato scaduto");
-  assert.equal(await controllaFirma("", firma(corpo), corpo), "certificato vuoto");
+  assert.equal(await controllaFirma("", firma(corpo), corpo, ORA), "certificato vuoto");
 });
 
 test("catena: la foglia deve essere firmata dal certificato dopo", async () => {
   const [foglia] = chain.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
   const [, altraCa] = badchain.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
   // badchain ha la stessa CA: costruisco una catena con la foglia seguita da sé stessa (non autofirmata)
-  assert.equal(await controllaFirma(`${foglia}\n${foglia}`, firma("{}"), "{}"), "catena non valida");
+  assert.equal(await controllaFirma(`${foglia}\n${foglia}`, firma("{}"), "{}", ORA), "catena non valida");
   assert.ok(altraCa);
 });
 

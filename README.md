@@ -32,6 +32,8 @@ Web-app per iPhone che pianifica colazioni, pranzi e cene della settimana e prep
 - Dati e accessi: Supabase (progetto `menu-famiglia`), con regole di accesso per famiglia (`supabase/migrations`).
 - AI: funzione Supabase `genera-menu` (`supabase/functions/genera-menu`) che chiama Claude Sonnet 5.5. La chiave Anthropic è un secret di Supabase e non è mai nell'app.
 - Pubblicazione: GitHub Pages.
+- Dove sta ogni funzione (schermata, elementi da toccare, file): [MAPPA-FUNZIONI.md](MAPPA-FUNZIONI.md).
+- Controlli automatici su ogni PR (test, server di Mark, prova completa dell'app in un iPhone finto): `.github/workflows/controlli.yml`.
 
 ## Configurazione (una volta sola)
 1. **Chiave Anthropic:** crea una chiave su console.anthropic.com e imposta un tetto di spesa mensile. In Supabase: *Edge Functions → Secrets* → aggiungi `ANTHROPIC_API_KEY`.
