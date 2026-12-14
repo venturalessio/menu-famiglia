@@ -567,6 +567,29 @@ def contesto_risposta(msg, archivio=None):
     return "\n".join(righe) + "\n"
 
 
+POLLICI = {"👍", "👌", "🆗"}
+
+
+def messaggio_da_reazione(reazione, archivio=None):
+    """Un 👍 messo su un messaggio di Mark diventa un messaggio "👍" che risponde a quel messaggio.
+
+    Telegram manda le reazioni solo se allowed_updates contiene message_reaction; ritorna None se non è un pollice.
+    """
+    if not isinstance(reazione, dict):
+        return None
+    nuove = {r.get("emoji") for r in (reazione.get("new_reaction") or []) if isinstance(r, dict) and r.get("type") == "emoji"}
+    if not (nuove & POLLICI):
+        return None
+    mid = reazione.get("message_id")
+    voce = archivio.trova(mid) if archivio else None
+    citato = {"message_id": mid, "from": {"is_bot": True},
+              "text": (voce or {}).get("testo") or "(un tuo messaggio che non ho più in archivio)"}
+    if voce and voce.get("quando"):
+        citato["date"] = voce["quando"]
+    return {"chat": reazione.get("chat") or {}, "from": reazione.get("user") or {},
+            "date": reazione.get("date") or int(time.time()), "text": "👍", "reply_to_message": citato}
+
+
 def gestisci(tg, chiave, codice, memoria, msg, archivio=None):
     chat = msg.get("chat", {})
     chat_id = chat.get("id")
@@ -685,7 +708,9 @@ def gestisci(tg, chiave, codice, memoria, msg, archivio=None):
             posizione=memoria.posizione(), schede=schede,
         )
     memoria.aggiungi("assistant", risposta)
-    tg.scrivi(chat_id, in_chiaro(risposta), al_posto_di=attesa)
+    inviati = tg.scrivi(chat_id, in_chiaro(risposta), al_posto_di=attesa)
+    if archivio:
+        archivio.segna(inviati, risposta)  # serve per capire a cosa si riferisce un 👍 messo dopo
     tg.manda_schede(chat_id, schede)
     modo = modo_voce()
     if modo == "sempre" or (modo == "auto" and ha_parlato):
@@ -1155,7 +1180,7 @@ def main():
     while True:
         try:
             aggiornamenti = tg.chiama("getUpdates", {
-                "timeout": 50, "offset": offset, "allowed_updates": ["message", "edited_message"],
+                "timeout": 50, "offset": offset, "allowed_updates": ["message", "edited_message", "message_reaction"],
             })
         except Exception as e:
             log("getUpdates", repr(e))
@@ -1173,7 +1198,7 @@ def main():
                     memoria.segna_posizione(posto["latitude"], posto["longitude"],
                                             modificato.get("edit_date") or int(time.time()))
                 continue
-            msg = u.get("message")
+            msg = u.get("message") or messaggio_da_reazione(u.get("message_reaction"), archivio)
             # I messaggi più vecchi di 10 minuti (servizio spento) non si eseguono
             if not msg or msg.get("date", 0) < time.time() - 600:
                 continue
