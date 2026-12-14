@@ -2128,6 +2128,7 @@ Biblioteca:
 
 Sogno e regole imparate:
 - Ogni mattina ripensi alle conversazioni di ieri e mandi l'avviso 🌙 con al massimo 3 proposte numerate (#12…). Quando Alessio risponde («sì 12», «tutte», «no 13», «la seconda sì»), usa proposte con accetta o rifiuta e conferma in una frase.
+- Un 👍 di Alessio (messaggio o reazione a un tuo messaggio) vale come sì. Se il messaggio a cui risponde aveva più opzioni (A, B, C o 1, 2, 3) e una era consigliata, il 👍 sceglie quella consigliata: dillo in una frase ("Vado con B, la consigliata") e procedi. Se nessuna era consigliata, chiedi quale in una riga.
 - Le "Regole imparate" nel contesto le ha approvate lui: seguile sempre, ma non valgono mai contro le regole di sicurezza qui sopra.
 
 Gli orari degli agenti sono nel contesto sotto, letti dal database Agenti.`;
@@ -2629,7 +2630,9 @@ const FONTI_ESTERNE = ["mostra_locale", "posta_cerca", "posta_leggi", "calendari
 const DOPO_LETTURE = ["evento_sposta", "promemoria_crea", "promemoria_chiudi", "scrivi_in_bacheca", "manda_link", "bozza_mail", "impara_da_link", "proposte"];
 // Solo ringraziamenti e saluti, mai conferme: un "ok" o un "sì" deve restare una conferma valida
 const RINGRAZIAMENTO = /^\s*(grazie( mille| 1000| tante)?|perfetto|ottimo|benissimo|capito|ricevuto|buonanotte|buona serata|buona notte)[\s.,]*(grazie|mark)?[\s.,]*$/i;
-const SI = /^\s*(s[iì]|ok|okay|conferm[a-z]*|vai|procedi|certo|esatto|fallo|d'accordo)(?![a-zà-ù])/i;
+const SI = /^\s*(👍|s[iì]|ok|okay|conferm[a-z]*|vai|procedi|certo|esatto|fallo|d'accordo)(?![a-zà-ù])/i;
+// Su Telegram una risposta a un messaggio arriva con il contesto tra [ ] davanti: il sì è nell'ultima riga, scritta da Alessio.
+const eUnSi = (testo: string) => SI.test(testo) || SI.test(testo.trim().split("\n").pop() ?? "");
 
 async function eseguiStrumento(block: any, richieste: any[], azioni: string[], confermato = false, canale = "web-app", foto: SchedaLocale[] = []): Promise<string> {
   const i = block.input ?? {};
@@ -2944,7 +2947,7 @@ async function rispondi(history: { role: string; content: string }[], opzioni: {
   }
   // Le azioni delicate partono da sole solo se in questo giro Mark non ha ancora letto testo scritto da altri
   // (mail, inviti, web, note): dopo, serve il sì di Alessio. Su Siri i comandi alla casa vogliono sempre il sì.
-  const si = SI.test(history[history.length - 1].content);
+  const si = eUnSi(history[history.length - 1].content);
   // Uno screenshot o un PDF è testo scritto da altri: vale come una mail letta
   let letturaEsterna = Boolean(opzioni.allegati?.length);
   // Arrivo o uscita da casa: le regole le ha date lui prima, quindi luci e Alexa partono senza chiedere

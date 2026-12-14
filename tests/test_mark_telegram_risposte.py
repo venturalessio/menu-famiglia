@@ -85,3 +85,35 @@ class Gestisci(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Pollice(unittest.TestCase):
+    def setUp(self):
+        self.cartella = tempfile.TemporaryDirectory()
+        self.archivio = mt.Archivio(os.path.join(self.cartella.name, "avvisi.json"))
+
+    def tearDown(self):
+        self.cartella.cleanup()
+
+    def reazione(self, emoji, mid=700):
+        return {"chat": {"id": 42, "type": "private"}, "user": {"id": 42}, "message_id": mid, "date": 1795154760,
+                "old_reaction": [], "new_reaction": [{"type": "emoji", "emoji": emoji}]}
+
+    def test_pollice_su_proposta_diventa_risposta(self):
+        self.archivio.segna([700], "Tre strade: A) subito B) tra due ore (consigliata) C) niente")
+        msg = mt.messaggio_da_reazione(self.reazione("👍"), self.archivio)
+        self.assertEqual(msg["text"], "👍")
+        self.assertEqual(msg["chat"]["id"], msg["from"]["id"])
+        c = mt.contesto_risposta(msg, self.archivio)
+        self.assertIn("un tuo messaggio (di Mark)", c)
+        self.assertIn("B) tra due ore (consigliata)", c)
+
+    def test_altre_reazioni_ignorate(self):
+        self.assertIsNone(mt.messaggio_da_reazione(self.reazione("❤"), self.archivio))
+        tolta = self.reazione("👍")
+        tolta["new_reaction"] = []
+        self.assertIsNone(mt.messaggio_da_reazione(tolta, self.archivio))
+
+    def test_messaggio_non_in_archivio(self):
+        msg = mt.messaggio_da_reazione(self.reazione("👍", mid=999), self.archivio)
+        self.assertIn("non ho più in archivio", msg["reply_to_message"]["text"])
