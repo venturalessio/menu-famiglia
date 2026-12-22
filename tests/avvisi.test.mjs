@@ -1,7 +1,7 @@
 // node --test tests/avvisi.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { budgetFinito, daControllare, dominioBase, segnaliTruffa } from "../supabase/functions/mark/avvisi.ts";
+import { accodaRimandati, budgetFinito, codaBrief, daControllare, dominioBase, nonUrgente, segnaliTruffa } from "../supabase/functions/mark/avvisi.ts";
 
 test("budget finito: frase fissa con data e link", () => {
   const t = budgetFinito('400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}}');
@@ -51,4 +51,28 @@ test("ricevuta PayPal vera con Reply-To = Alessio troncato: nessun segnale (fals
   assert.deepEqual(segnaliTruffa(vera), []);
   // Un Reply-To vero verso un altro dominio resta un segnale
   assert.match(segnaliTruffa({ ...vera, rispondiA: ["rimborsi@paypal-help.top"], destinatari: ["ventura.alessio@gmail.com"] })[0], /altro dominio \(paypal-help\.top\)/);
+});
+
+test("non urgenti: le righe 'nessun avviso' della sentinella non vanno su Telegram", () => {
+  // Righe vere del 9-22/12/2026 (nomi cambiati)
+  assert.ok(nonUrgente("Newsletter di Mario Rossi sui segnali di trading: non è urgente, nessun avviso."));
+  assert.ok(nonUrgente("Mail di Negozio (ore 09:00): promozione di un'offerta anticipata, non è un avviso urgente."));
+  assert.ok(nonUrgente("Friedhats Coffee (ore 11:02): mail con un titolo promozionale, non sembra una mail importante. Nessun avviso."));
+  assert.ok(nonUrgente("Mail di X («Liberi davvero»): sembra una promozione o newsletter, non una mail personale, quindi non serve agire."));
+  assert.ok(nonUrgente("Nessuna novità importante."));
+  // Avvisi veri restano
+  assert.ok(!nonUrgente("⚠ Mail di Whatshappy (ore 12:44): le risposte vanno a un altro dominio. Non cliccare niente."));
+  assert.ok(!nonUrgente("Alle 15:14 LinkedIn ti ha mandato un PIN di accesso: se non l'hai chiesto tu, ignora la mail."));
+  assert.ok(!nonUrgente("Shelly Cloud (ore 06:29): il dispositivo cancello è offline."));
+});
+
+test("rimandati: senza doppioni, massimo 30, e coda del brief corta", () => {
+  const r = accodaRimandati(["a"], ["a", " b  c ", ""]);
+  assert.deepEqual(r, ["a", "b c"]);
+  assert.equal(accodaRimandati([], Array.from({ length: 40 }, (_, i) => `riga ${i}`)).length, 30);
+  assert.equal(codaBrief([]), "");
+  const c = codaBrief(Array.from({ length: 10 }, (_, i) => `Newsletter numero ${i} con un titolo abbastanza lungo da riempire`));
+  assert.match(c, /Non urgenti dal brief precedente \(10\)/);
+  assert.match(c, /…e altre \d+\./);
+  assert.ok(c.length < 600);
 });

@@ -75,3 +75,30 @@ export function segnaliTruffa(i: {
   if (segnali.length && URGENZA.test(i.oggetto)) segnali.push("mette fretta");
   return segnali;
 }
+
+// Righe della sentinella che non chiedono niente ad Alessio ("newsletter, non è urgente, nessun avviso"):
+// non vanno su Telegram ma nel brief del giorno dopo. Il modello a volte le scrive lo stesso tra gli avvisi.
+const NON_URGENTE = /(nessun avviso|non (è|e') (un avviso )?urgente|non serve (agire|fare (nulla|niente))|non (sembra|è) (una mail )?importante|notifica automatica normale|^(nessun|niente|non serve|non c'è niente|nulla da))/i;
+export function nonUrgente(testo: string): boolean {
+  return NON_URGENTE.test(testo.trim());
+}
+
+// Le righe rimandate, accodate per il brief: massimo 30, senza doppioni, ognuna al massimo 160 caratteri.
+export function accodaRimandati(prima: string[], nuove: string[]): string[] {
+  const tutte = [...prima, ...nuove.map((t) => t.trim().replace(/\s+/g, " ").slice(0, 160)).filter(Boolean)];
+  return [...new Set(tutte)].slice(-30);
+}
+
+// Coda del messaggio del brief su Telegram con le cose non urgenti dal brief precedente (max ~500 caratteri).
+export function codaBrief(righe: string[]): string {
+  if (!righe.length) return "";
+  let testo = `\n🗂 Non urgenti dal brief precedente (${righe.length}):`;
+  let messe = 0;
+  for (const r of righe) {
+    if (testo.length + r.length + 3 > 520) break;
+    testo += `\n• ${r}`;
+    messe++;
+  }
+  if (messe < righe.length) testo += `\n…e altre ${righe.length - messe}.`;
+  return testo;
+}
