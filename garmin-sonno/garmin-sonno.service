@@ -1,0 +1,10 @@
+[Unit]
+Description=Sonno da Garmin a Filo
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=garminsonno
+EnvironmentFile=/etc/garmin-sonno.env
+ExecStart=/opt/garmin-sonno/venv/bin/python /opt/garmin-sonno/garmin_sonno.py
