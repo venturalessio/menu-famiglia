@@ -38,7 +38,7 @@ const quando = (iso: string | null) =>
 const orario = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" }) : "?";
 
-export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi: Arrivo[]) {
+export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi: Arrivo[], ora = new Date()) {
   const righe: string[] = [
     "Dati di Salute di Alessio (Apple Salute via Health Auto Export, e sonno letto da Garmin dal server). Il sonno è assegnato al giorno del risveglio; orari in ora di Roma.",
   ];
@@ -66,7 +66,8 @@ export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi
       righe.push(`- ${quando(a.inizio)} ${a.tipo}${dur !== null ? `, ${Math.round(dur)} min` : ""}${kcal !== null ? `, ${Math.round(kcal)} kcal` : ""}`);
     }
   }
-  // Ultimo invio di ogni fonte, e l'ultimo errore se c'è: dice se il problema è l'iPhone o Garmin
+  // Ultimo invio di ogni fonte: una fonte ferma da più di 26 ore dice se il problema è l'iPhone o Garmin.
+  // Un invio fallito non lascia righe (il server esce senza scrivere), quindi conta il silenzio, non il campo errore.
   const ultimo = new Map<string, Arrivo>();
   for (const a of arrivi) {
     const k = a.automazione ?? "senza nome";
@@ -74,7 +75,11 @@ export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi
   }
   if (ultimo.size) {
     righe.push("Ultimi invii per fonte:");
-    for (const [k, a] of ultimo) righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}`);
+    for (const [k, a] of ultimo) {
+      const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > 26 * 3600_000;
+      const perche = k === "garmin-server" ? "server fermo o accesso a Garmin scaduto" : "iPhone che non manda (Health Auto Export)";
+      righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}${ferma ? ` — FERMA da più di un giorno: probabile ${perche}` : ""}`);
+    }
   } else righe.push("Nessun invio registrato: né l'iPhone né il server hanno mandato dati.");
   return righe.join("\n");
 }

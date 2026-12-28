@@ -55,8 +55,8 @@ test("testo: ultimo invio per fonte con errore, senza doppioni", () => {
     { ricevuto: "2026-12-28T07:10:09Z", automazione: "garmin-server", giorni: ["2026-12-28"], errore: "login rifiutato" },
     { ricevuto: "2026-12-27T07:30:09Z", automazione: "garmin-server", giorni: ["2026-12-27"], errore: null },
   ];
-  const t = testoSalute([], [], arrivi);
-  assert.match(t, /- Mark Salute: .*14:41.*\(giorni 2026-12-27, 2026-12-28\)/);
+  const t = testoSalute([], [], arrivi, ORA);
+  assert.match(t, /- Mark Salute: .*14:41.*\(giorni 2026-12-27, 2026-12-28\)$/m);
   assert.match(t, /- garmin-server: .*08:10.*errore: login rifiutato/);
   assert.equal(t.match(/garmin-server/g).length, 1);
 });
@@ -83,4 +83,25 @@ test("dati strani: campi nulli, numeri non validi, arrivi senza nome né giorni"
   assert.match(t, /- 2026-03-29: sonno 8 h 00, \?–\?, fonte \?$/m);
   assert.match(t, /- senza nome: .*\(giorni \?\)/);
   assert.doesNotMatch(t, /NaN|undefined|null/);
+});
+
+test("fonte ferma da più di 26 ore: dice quale e perché", () => {
+  const arrivi = [
+    { ricevuto: "2026-12-28T13:41:45Z", automazione: "Mark Salute", giorni: ["2026-12-28"], errore: null },
+    { ricevuto: "2026-12-27T07:30:09Z", automazione: "garmin-server", giorni: ["2026-12-27"], errore: null },
+  ];
+  const t = testoSalute([], [], arrivi, new Date("2026-12-28T10:00:00Z"));
+  assert.doesNotMatch(t, /FERMA/, "26 ore non ancora passate");
+  const molto = testoSalute([], [], arrivi, new Date("2026-12-29T12:00:00Z"));
+  assert.match(molto, /- garmin-server: .*FERMA da più di un giorno: probabile server fermo o accesso a Garmin scaduto/);
+  assert.doesNotMatch(molto, /- Mark Salute: .*FERMA/);
+  assert.match(testoSalute([], [], arrivi, new Date("2026-12-30T12:00:00Z")), /- Mark Salute: .*FERMA .*Health Auto Export/);
+});
+
+test("sonno_salute porta testo di altri: è tra le fonti esterne", () => {
+  return import("node:fs").then(({ readFileSync }) => {
+    const c = readFileSync(new URL("../supabase/functions/mark/index.ts", import.meta.url), "utf8");
+    const riga = c.split("\n").find((l) => l.startsWith("const FONTI_ESTERNE"));
+    assert.ok(riga.includes('"sonno_salute"'));
+  });
 });

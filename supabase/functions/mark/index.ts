@@ -2530,7 +2530,7 @@ const TOOLS: any[] = [
   },
   {
     name: "sonno_salute",
-    description: "Sonno e dati di Salute di Alessio, solo lettura: ore e fasi del sonno per notte, orari, fonte (Garmin o Apple Salute), battito a riposo, HRV, passi, allenamenti e l'ora dell'ultimo invio di ogni fonte. Usalo per 'quanto ho dormito?', quando contesta l'avviso del sonno del mattino o chiede perché il dato non è arrivato.",
+    description: "Sonno e dati di Salute di Alessio, solo lettura: ore e fasi del sonno per notte, orari, fonte (Garmin o Apple Salute), battito a riposo, HRV, passi, allenamenti, l'ora dell'ultimo invio di ogni fonte e quale fonte è ferma da più di un giorno. Usalo per 'quanto ho dormito?', quando contesta l'avviso del sonno del mattino o chiede perché il dato non è arrivato.",
     input_schema: {
       type: "object",
       additionalProperties: false,
@@ -2628,7 +2628,7 @@ const COMANDI_CASA = ["casa_comanda", "alexa_routine", "alexa_annuncio"];
 // Azioni che cambiano qualcosa fuori dalla chat: casa, memoria permanente, Pensatore (che ha la posta di lavoro)
 const AZIONI_DELICATE = [...COMANDI_CASA, "ricorda", "chiedi_al_pensatore", "sorveglia_crea", "regole_casa"];
 // Strumenti che portano nella conversazione testo scritto da altri (mail, inviti, pagine web, note)
-const FONTI_ESTERNE = ["mostra_locale", "posta_cerca", "posta_leggi", "calendario", "agenda", "menu", "lavori_recenti", "controllo_dominio", "sorveglia_elenco", "conversazioni_passate", "web_fetch", "web_search", "biblioteca", "whatsapp_cerca"];
+const FONTI_ESTERNE = ["mostra_locale", "posta_cerca", "posta_leggi", "calendario", "agenda", "menu", "lavori_recenti", "controllo_dominio", "sorveglia_elenco", "conversazioni_passate", "web_fetch", "web_search", "biblioteca", "whatsapp_cerca", "sonno_salute"];
 // Azioni che cambiano qualcosa ma restano libere nelle richieste normali: dopo aver letto testo scritto da altri
 // (mail, WhatsApp, web, allegati) vogliono anche loro il sì, così un messaggio costruito apposta non le fa partire.
 const DOPO_LETTURE = ["evento_sposta", "promemoria_crea", "promemoria_chiudi", "scrivi_in_bacheca", "manda_link", "bozza_mail", "impara_da_link", "proposte"];
