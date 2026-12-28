@@ -90,7 +90,7 @@ test("fonte ferma da più di 26 ore: dice quale e perché", () => {
     { ricevuto: "2026-12-28T13:41:45Z", automazione: "Mark Salute", giorni: ["2026-12-28"], errore: null },
     { ricevuto: "2026-12-27T07:30:09Z", automazione: "garmin-server", giorni: ["2026-12-27"], errore: null },
   ];
-  const t = testoSalute([], [], arrivi, new Date("2026-12-28T10:00:00Z"));
+  const t = testoSalute([], [], arrivi, new Date("2026-12-28T09:00:00Z"));
   assert.doesNotMatch(t, /FERMA/, "26 ore non ancora passate");
   const molto = testoSalute([], [], arrivi, new Date("2026-12-29T12:00:00Z"));
   assert.match(molto, /- garmin-server: .*FERMA da più di un giorno: probabile server fermo o accesso a Garmin scaduto/);
