@@ -1,0 +1,10 @@
+[Unit]
+Description=Sonno da Garmin: ogni 10 minuti al mattino, piu' un recupero nel pomeriggio
+
+[Timer]
+OnCalendar=*-*-* 07..11:00/10 Europe/Rome
+OnCalendar=*-*-* 14:00 Europe/Rome
+Persistent=true
+
+[Install]
+WantedBy=timers.target
