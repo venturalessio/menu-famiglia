@@ -7,7 +7,7 @@ Database e Filo non cambiano. Health Auto Export può restare acceso: per il son
 - La libreria `garminconnect` non è ufficiale: Garmin può cambiare l'accesso e fermarla.
 - Il token salvato sul server dà accesso all'account Garmin.
 - Da provare: che il braccialetto arrivi su Garmin Connect senza aprire l'app.
-- Battito a riposo e HRV vengono da Garmin e, quando ci sono, sostituiscono quelli del giorno. L'HRV di Garmin e quella di Apple Salute non si calcolano allo stesso modo: la media può muoversi nei primi 14 giorni.
+- Battito a riposo e HRV vengono da Garmin e, quando ci sono, sostituiscono quelli del giorno. L'HRV di Garmin e quella di Apple Salute non si calcolano allo stesso modo e vince l'ultimo invio del giorno: con Health Auto Export acceso la fonte può cambiare da un giorno all'altro e la media dei 14 giorni mescola le due misure. Se serve un confronto pulito, mandare da qui solo il sonno.
 
 ## Installazione (Debian/Ubuntu)
 
@@ -29,4 +29,11 @@ Controllo: `journalctl -u garmin-sonno -n 30`. In `salute_arrivi` gli invii si c
 
 ## Per spegnere
 
-`sudo systemctl disable --now garmin-sonno.timer`, poi cancella `/home/garminsonno/.garminconnect`.
+```sh
+sudo systemctl disable --now garmin-sonno.timer
+sudo rm -f /etc/systemd/system/garmin-sonno.service /etc/systemd/system/garmin-sonno.timer /etc/garmin-sonno.env
+sudo userdel -r garminsonno        # toglie anche token (~/.garminconnect) e stato (~/.garmin_sonno_stato.json)
+sudo rm -rf /opt/garmin-sonno
+```
+
+Cancellare il token sul server non revoca l'accesso: entra in Garmin Connect, Impostazioni account > Sicurezza, e chiudi le sessioni attive. `/etc/garmin-sonno.env` contiene la chiave salute: se la togli dal server, cambiala anche in Filo.

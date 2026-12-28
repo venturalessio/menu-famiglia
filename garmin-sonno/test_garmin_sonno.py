@@ -1,7 +1,10 @@
 import unittest
 from datetime import date
 
-from garmin_sonno import componi, gia_mandato
+import tempfile
+from pathlib import Path
+
+from garmin_sonno import componi, gia_mandato, leggi_stato, scrivi_stato
 
 GIORNO = date(2026, 12, 24)
 # Risposta inventata, con i nomi dei campi della libreria garminconnect 0.3.23
@@ -36,6 +39,24 @@ class Prove(unittest.TestCase):
         self.assertFalse(gia_mandato(stato, GIORNO, "b"))
         stato["2026-12-24"]["ora"] = 5
         self.assertFalse(gia_mandato(stato, GIORNO, "a"))
+
+    def test_stato_rovinato_o_assente(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "stato.json"
+            self.assertEqual(leggi_stato(f), {})
+            for rovinato in ("", '{"2026-12-24": {"impronta"', "[]"):
+                f.write_text(rovinato)
+                self.assertEqual(leggi_stato(f), {})
+
+    def test_stato_scrittura_completa(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "stato.json"
+            stato = {f"2026-12-{g:02d}": {"impronta": "x", "ora": 7} for g in range(1, 21)}
+            scrivi_stato(stato, f)
+            letto = leggi_stato(f)
+            self.assertEqual(len(letto), 14)
+            self.assertIn("2026-12-20", letto)
+            self.assertFalse((Path(d) / "stato.json.tmp").exists())
 
 
 if __name__ == "__main__":

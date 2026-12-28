@@ -66,6 +66,24 @@ def gia_mandato(stato, giorno, impronta):
     return bool(v and v["impronta"] == impronta and v["ora"] >= 6)
 
 
+def leggi_stato(percorso=None):
+    """Stato degli invii; se il file è rovinato (scrittura interrotta) si riparte da zero invece di fermarsi."""
+    percorso = percorso or STATO
+    try:
+        stato = json.loads(percorso.read_text())
+        return stato if isinstance(stato, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def scrivi_stato(stato, percorso=None):
+    """Scrive su un file temporaneo e lo sostituisce in un colpo: mai un file a metà."""
+    percorso = percorso or STATO
+    temporaneo = percorso.with_name(percorso.name + ".tmp")
+    temporaneo.write_text(json.dumps(dict(sorted(stato.items())[-14:])))
+    os.replace(temporaneo, percorso)
+
+
 def manda(corpo):
     url = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/rpc/salute_ricevi"
     richiesta = urllib.request.Request(url, data=json.dumps(corpo).encode(), method="POST", headers={
@@ -102,7 +120,7 @@ def main():
     garmin = Garmin()
     garmin.login(str(TOKEN))
     adesso = datetime.now(ROMA)
-    stato = json.loads(STATO.read_text()) if STATO.exists() else {}
+    stato = leggi_stato()
     for indietro in range(a.giorni):
         giorno: date = adesso.date() - timedelta(days=indietro)
         corpo = componi(garmin.get_sleep_data(giorno.isoformat()), giorno)
@@ -118,7 +136,7 @@ def main():
             continue
         print(giorno, "mandato:", manda(corpo))
         stato[giorno.isoformat()] = {"impronta": impronta, "ora": adesso.hour}
-        STATO.write_text(json.dumps(dict(sorted(stato.items())[-14:])))
+        scrivi_stato(stato)
 
 
 if __name__ == "__main__":
