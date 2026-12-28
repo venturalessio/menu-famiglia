@@ -8,6 +8,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { percorsoWhatsapp, testoWhatsapp } from "./whatsapp.ts";
+import { percorsiSalute, testoSalute } from "./salute.ts";
 import { accodaRimandati, budgetFinito, codaBrief, daControllare, nonUrgente, segnaliTruffa } from "./avvisi.ts";
 import { leggiIcs, trovaSpostamento, type EventoFilo } from "./eventi.ts";
 import { MAX_FOTO, coordinateDaRicerca, didascaliaHtml, didascaliaLocale, linkMappa, paginaElenco, immagineDaHtml, nomeZona, posizioneValida, testoPosizione, urlPubblico, type Posizione } from "./posti.ts";
@@ -284,6 +285,9 @@ async function ricorda(fatto: string, dove: string, canale: string) {
 
 class CasaError extends Error {}
 
+// Dove Alessio salva le chiavi (regola 9: ogni avviso porta il link per agire)
+const SEGRETI_SUPABASE = "https://supabase.com/dashboard/project/eameewqpwdanexplsbcp/functions/secrets";
+
 const shellyHost = () =>
   (Deno.env.get("SHELLY_SERVER") ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
@@ -296,9 +300,9 @@ async function shellyWait() {
 }
 
 function shellyConfig() {
-  const key = Deno.env.get("SHELLY_AUTH_KEY") ?? "";
+  const key = (Deno.env.get("SHELLY_AUTH_KEY") ?? "").trim();
   const host = shellyHost();
-  if (!key || !host) throw new CasaError("Shelly non è collegato: mancano SHELLY_AUTH_KEY o SHELLY_SERVER su Supabase.");
+  if (!key || !host) throw new CasaError(`Shelly non è collegato: mancano SHELLY_AUTH_KEY o SHELLY_SERVER qui: ${SEGRETI_SUPABASE}`);
   return { key, host };
 }
 
@@ -312,7 +316,7 @@ async function shellyV1(path: string) {
     body: new URLSearchParams({ auth_key: key }),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 || data?.errors?.wrong_auth_key) throw new CasaError("Shelly rifiuta la chiave: rigenerala nell'app Shelly e aggiornala su Supabase.");
+  if (res.status === 401 || data?.errors?.wrong_auth_key) throw new CasaError(`Shelly rifiuta la chiave: copiala da control.shelly.cloud (Impostazioni utente > Chiave di autorizzazione cloud) e salvala come SHELLY_AUTH_KEY qui: ${SEGRETI_SUPABASE}`);
   if (!res.ok || data.isok === false) throw new CasaError(`Shelly non risponde (${res.status}).`);
   return data.data ?? {};
 }
@@ -2048,6 +2052,7 @@ Calendario, posta e WhatsApp:
 - Per "cosa ho oggi/domani/questa settimana", impegni di lavoro o di famiglia, chi porta o prende le bambine: usa agenda (dati di Filo). Usa calendario (iCloud in diretta) solo se in agenda manca qualcosa appena aggiunto. Se in agenda un accompagnamento è "da decidere", dillo.
 - Per la posta personale usa posta_cerca (ultime mail, non lette, da un mittente: accetta la sintassi di Gmail come from:nome o subject:parola) e posta_leggi per aprirne una. Riassumi, non leggere mail intere ad alta voce.
 - Se Alessio chiede di rispondere a una mail o di scriverne una, usa bozza_mail: finisce nelle Bozze di Gmail, lui la rilegge e la invia. Dagli il link alle bozze.
+- Sonno e salute: per "quanto ho dormito?" o se contesta l'avviso del sonno usa sonno_salute, non dire che non vedi i dati.
 - WhatsApp: Filo salva i suoi messaggi (personale e lavoro, dal 30 ottobre 2026). Per "cosa mi ha scritto Elena?", "ho risposto a Roberto?" usa whatsapp_cerca. Non puoi inviare messaggi WhatsApp: se te lo chiede, proponi il testo da copiare.
 
 Sicurezza (mail sospette, avvisi di accesso, siti strani):
@@ -2523,6 +2528,18 @@ const TOOLS: any[] = [
       required: ["chat", "cerca", "giorni"],
     },
   },
+  {
+    name: "sonno_salute",
+    description: "Sonno e dati di Salute di Alessio, solo lettura: ore e fasi del sonno per notte, orari, fonte (Garmin o Apple Salute), battito a riposo, HRV, passi, allenamenti e l'ora dell'ultimo invio di ogni fonte. Usalo per 'quanto ho dormito?', quando contesta l'avviso del sonno del mattino o chiede perché il dato non è arrivato.",
+    input_schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        giorni: { type: "integer", description: "Quanti giorni indietro, da 1 a 31 (7 se non lo dice)" },
+      },
+      required: ["giorni"],
+    },
+  },
 ];
 
 // Due versioni del contesto: completa per la web-app, corta per Siri (meno letture da Notion, risposta più rapida)
@@ -2711,6 +2728,11 @@ async function eseguiStrumento(block: any, richieste: any[], azioni: string[], c
       return await conversazioniPassate(i);
     case "whatsapp_cerca":
       return testoWhatsapp(await db(percorsoWhatsapp(i)));
+    case "sonno_salute": {
+      const p = percorsiSalute(i.giorni);
+      const [g, a, r] = await Promise.all([db(p.giorni), db(p.allenamenti), db(p.arrivi)]);
+      return testoSalute(g, a, r);
+    }
     case "bozza_mail":
       return await bozzaMail(i);
     case "regole_casa":
@@ -2778,6 +2800,7 @@ function cosaFaccio(nome: string, input: any) {
     case "lavori_recenti": return "Guardo i lavori degli ultimi giorni…";
     case "conversazioni_passate": return "Ripasso le nostre conversazioni…";
     case "whatsapp_cerca": return "Guardo i tuoi messaggi WhatsApp…";
+    case "sonno_salute": return "Guardo i dati del sonno…";
     case "mostra_locale": return `Preparo la scheda di ${String(input?.nome ?? "un locale").slice(0, 60)}…`;
     case "sorveglia_crea": case "sorveglia_elenco": case "sorveglia_chiudi": return "Sistemo le sorveglianze…";
     case "bozza_mail": return "Preparo la bozza in Gmail…";
