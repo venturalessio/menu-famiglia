@@ -526,10 +526,12 @@ function mealCostOf(m) {
 let pricing = null;
 const priceTried = new Set();
 async function ensurePrices(plan = S.week?.plan) {
-  if (pricing) return pricing;
+  // una richiesta alla volta: se ce n'è una in corso si aspetta, poi si controlla cosa manca ancora
+  let before = false;
+  while (pricing) before = (await pricing) || before;
   const meals = costMeals(plan);
   const missing = P.missingNames(meals, effectivePrices(meals), pantryTest()).filter((x) => !priceTried.has(P.fold(x.name)));
-  if (!missing.length) return false;
+  if (!missing.length) return before;
   missing.forEach((x) => priceTried.add(P.fold(x.name)));
   const st = settings();
   pricing = callAI({ mode: "prices", names: missing.slice(0, 80), ...(st.store ? { storeName: STORES[st.store] || st.store } : {}) })

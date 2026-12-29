@@ -92,3 +92,17 @@ test("euro all'italiana", () => {
   assert.equal(P.eur(74.6, { cents: false }), "75 €");
   assert.equal(P.eur(null), "");
 });
+
+test("dati strani: senza ingredienti, quantità mancanti, emoji, nomi lunghissimi", () => {
+  assert.deepEqual(P.mealCost({ servings: 0 }, {}), { total: 0, perPerson: 0, missing: 0 });
+  assert.equal(P.mealCost(null, {}), null);
+  assert.equal(P.mealCost({ takeaway: true }, {}), null);
+  const strano = { servings: 2, ingredients: [{ name: "🍅 pomodoro", qty: "abc", unit: "g" }, { name: "x".repeat(500), qty: 100, unit: "g" }, { name: "sale" }] };
+  const c = P.mealCost(strano, { ["x".repeat(500)]: { eur: 10, per: "kg" } });
+  assert.equal(c.total, 1);
+  assert.deepEqual(P.missingNames([strano], {}).length, 1);
+  assert.deepEqual(P.listCosts([], {}).per.size, 0);
+  assert.equal(P.listTotal(new Map()).total, 0);
+  assert.equal(P.budgetState(0, 50).pct, 0);
+  assert.deepEqual(P.mergePrices(undefined, { a: { eur: -1, per: "kg" }, b: { eur: NaN, per: "kg" } }), {});
+});
