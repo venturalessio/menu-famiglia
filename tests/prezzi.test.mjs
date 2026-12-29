@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import * as P from "../prezzi.js";
 
 const prices = {
-  pasta: { eur: 1.6, per: "kg", src: "stima" },
-  ceci: { eur: 0.9, per: "pz", src: "stima" },
-  carote: { eur: 1.2, per: "kg", src: "stima" },
-  latte: { eur: 1.3, per: "l", src: "stima" },
+  "pasta|kg": { eur: 1.6, per: "kg", src: "stima" },
+  "ceci|pz": { eur: 0.9, per: "pz", src: "stima" },
+  "carote|kg": { eur: 1.2, per: "kg", src: "stima" },
+  "latte|l": { eur: 1.3, per: "l", src: "stima" },
 };
 const meal = { servings: 4, ingredients: [
   { name: "pasta", qty: 320, unit: "g" }, { name: "ceci", qty: 2, unit: "pz" },
@@ -74,12 +74,29 @@ test("budget: sotto, sopra, nessuno", () => {
 });
 
 test("i prezzi corretti a mano non vengono sovrascritti dalle stime", () => {
-  const a = P.mergePrices({ pasta: { eur: 1.1, per: "kg", src: "tu" } }, { pasta: { eur: 1.9, per: "kg", src: "stima" }, riso: { eur: 2.456, per: "kg" } });
-  assert.equal(a.pasta.eur, 1.1);
-  assert.deepEqual(a.riso, { eur: 2.46, per: "kg", src: "stima" });
-  const b = P.mergePrices(a, { pasta: { eur: 1.3, per: "kg", src: "tu" }, x: { eur: 1, per: "scatola" } });
-  assert.equal(b.pasta.eur, 1.3);
-  assert.equal(b.x, undefined);
+  const a = P.mergePrices({ "pasta|kg": { eur: 1.1, per: "kg", src: "tu" } }, { "pasta|kg": { eur: 1.9, per: "kg", src: "stima" }, "riso|kg": { eur: 2.456, per: "kg" } });
+  assert.equal(a["pasta|kg"].eur, 1.1);
+  assert.deepEqual(a["riso|kg"], { eur: 2.46, per: "kg", src: "stima" });
+  const b = P.mergePrices(a, { "pasta|kg": { eur: 1.3, per: "kg", src: "tu" }, "x|scatola": { eur: 1, per: "scatola" }, "y|kg": { eur: 1, per: "pz" } });
+  assert.equal(b["pasta|kg"].eur, 1.3);
+  assert.equal(b["x|scatola"], undefined);
+  assert.equal(b["y|kg"], undefined);
+});
+
+test("stesso ingrediente in due unità: due prezzi che convivono", () => {
+  const pr = P.mergePrices({}, { "uova|pz": { eur: 0.3, per: "pz" }, "uova|kg": { eur: 5, per: "kg" } });
+  const c = P.mealCost({ servings: 1, ingredients: [{ name: "uova", qty: 2, unit: "pz" }, { name: "Uova", qty: 100, unit: "g" }] }, pr);
+  assert.equal(c.total, 1.1);
+  assert.equal(c.missing, 0);
+});
+
+test("l'offerta vale solo se è proprio quel prodotto e il prezzo è plausibile", () => {
+  const u = (eur) => ({ eur, per: "kg", src: "offerta" });
+  assert.equal(P.offerFits("pomodori", { name: "Pomodori secchi sott'olio" }, u(8.9)), false);
+  assert.equal(P.offerFits("lenticchie rosse", { name: "Lenticchie rosse decorticate" }, u(1.7)), true);
+  assert.equal(P.offerFits("lenticchie rosse", { name: "Lenticchie rosse decorticate" }, u(1.7), { eur: 4, per: "kg" }), true);
+  assert.equal(P.offerFits("lenticchie rosse", { name: "Lenticchie rosse decorticate" }, u(9), { eur: 4, per: "kg" }), false);
+  assert.equal(P.offerFits("ceci", { name: "Ceci" }, null), false);
 });
 
 test("piatti più cari prima", () => {
@@ -98,11 +115,11 @@ test("dati strani: senza ingredienti, quantità mancanti, emoji, nomi lunghissim
   assert.equal(P.mealCost(null, {}), null);
   assert.equal(P.mealCost({ takeaway: true }, {}), null);
   const strano = { servings: 2, ingredients: [{ name: "🍅 pomodoro", qty: "abc", unit: "g" }, { name: "x".repeat(500), qty: 100, unit: "g" }, { name: "sale" }] };
-  const c = P.mealCost(strano, { ["x".repeat(500)]: { eur: 10, per: "kg" } });
+  const c = P.mealCost(strano, { ["x".repeat(500) + "|kg"]: { eur: 10, per: "kg" } });
   assert.equal(c.total, 1);
   assert.deepEqual(P.missingNames([strano], {}).length, 1);
   assert.deepEqual(P.listCosts([], {}).per.size, 0);
   assert.equal(P.listTotal(new Map()).total, 0);
   assert.equal(P.budgetState(0, 50).pct, 0);
-  assert.deepEqual(P.mergePrices(undefined, { a: { eur: -1, per: "kg" }, b: { eur: NaN, per: "kg" } }), {});
+  assert.deepEqual(P.mergePrices(undefined, { "a|kg": { eur: -1, per: "kg" }, "b|kg": { eur: NaN, per: "kg" } }), {});
 });

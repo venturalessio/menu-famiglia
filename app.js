@@ -487,13 +487,31 @@ async function loadOffers(force = false) {
 
 // ---------- Prezzi e budget (stime: prezzi.js) ----------
 const pantryTest = () => { const p = settings().pantry; return (n) => inPantry(n, p); };
+// La lista della spesa è una sola per la famiglia: totale e "ce l'ho già" seguono la settimana da cui è stata creata
+const LW = { start: null, week: null, loading: null };
+function listWeekStart() { return settings().listWeek || S.weekStart; }
+function listPlan() {
+  const lw = listWeekStart();
+  if (lw === S.weekStart) return S.week?.plan || null;
+  if (LW.start === lw) return LW.week?.plan || null;
+  LW.loading ||= sb.from("weeks").select("*").eq("household_id", S.household.id).eq("week_start", lw).maybeSingle()
+    .then(({ data }) => { LW.start = lw; LW.week = data || null; if (S.tab === "spesa" && !S.busy) render(); })
+    .finally(() => { LW.loading = null; });
+  return null;
+}
+async function saveListPlan(plan) {
+  const lw = listWeekStart();
+  if (lw === S.weekStart) return saveWeek({ plan });
+  const { error } = await sb.from("weeks").update({ plan, updated_at: new Date().toISOString() }).eq("household_id", S.household.id).eq("week_start", lw);
+  if (error) toast("Salvataggio non riuscito: " + error.message);
+}
 // I pasti che finiscono nella spesa, più la frutta di stagione come "pasto" a parte (stesso conto della lista)
 function costMeals(plan) {
   if (!plan) return [];
   const st = settings();
   const meals = plan.days.flatMap((d) => [d.lunch, d.dinner]).filter((m) => m && !m.takeaway && m.ingredients);
   const names = new Set(meals.flatMap((m) => m.ingredients.map((i) => norm(i.name))));
-  const fruit = N.fruitPlan(parseIso(S.weekStart).getMonth() + 1, st.adults.length, st.kids.length).items
+  const fruit = N.fruitPlan(parseIso(plan.days[0]?.date || S.weekStart).getMonth() + 1, st.adults.length, st.kids.length).items
     .filter((f) => !names.has(norm(f.name)));
   if (fruit.length) meals.push({ servings: 1, fruit: true, ingredients: fruit.map((f) => ({ name: f.name, qty: f.portions * P.FRUIT_PORTION_G, unit: "g" })) });
   return meals;
@@ -505,14 +523,16 @@ function effectivePrices(meals) {
   if (!offers.length) return base;
   const out = { ...base };
   for (const m of meals) for (const ing of m.ingredients || []) {
-    const k = P.fold(ing.name), b = P.baseOf(ing.qty, ing.unit);
-    if (!b || out[k]?.src === "tu" || out[k]?.src === "offerta") continue;
+    const b = P.baseOf(ing.qty, ing.unit);
+    if (!b) continue;
+    const k = P.priceKey(ing.name, b.per);
+    if (out[k]?.src === "tu" || out[k]?.src === "offerta") continue;
     const o = O.matchOffer(ing.name, offers), u = o && P.unitFromOffer(o);
-    if (u && u.per === b.per) out[k] = { ...u, offer: o.name };
+    if (u && u.per === b.per && P.offerFits(ing.name, o, u, base[k])) out[k] = { ...u, offer: o.name };
   }
   return out;
 }
-function weekCost(plan = S.week?.plan) {
+function weekCost(plan = listPlan()) {
   const meals = costMeals(plan);
   const prices = effectivePrices(meals);
   const { per } = P.listCosts(meals, prices, { inPantry: pantryTest() });
@@ -525,30 +545,49 @@ function mealCostOf(m) {
 // Chiede all'AI le stime che mancano (una volta per ingrediente) e le salva per la famiglia
 let pricing = null;
 const priceTried = new Set();
-async function ensurePrices(plan = S.week?.plan) {
+async function ensurePrices(plan = listPlan()) {
   // una richiesta alla volta: se ce n'è una in corso si aspetta, poi si controlla cosa manca ancora
   let before = false;
   while (pricing) before = (await pricing) || before;
   const meals = costMeals(plan);
-  const missing = P.missingNames(meals, effectivePrices(meals), pantryTest()).filter((x) => !priceTried.has(P.fold(x.name)));
+  const missing = P.missingNames(meals, effectivePrices(meals), pantryTest()).filter((x) => !priceTried.has(P.priceKey(x.name, x.unit)));
   if (!missing.length) return before;
-  missing.forEach((x) => priceTried.add(P.fold(x.name)));
+  const batch = missing.slice(0, 80);
+  batch.forEach((x) => priceTried.add(P.priceKey(x.name, x.unit)));
+  const asked = new Map(batch.map((x) => [P.priceKey(x.name, x.unit), x]));
   const st = settings();
-  pricing = callAI({ mode: "prices", names: missing.slice(0, 80), ...(st.store ? { storeName: STORES[st.store] || st.store } : {}) })
+  pricing = callAI({ mode: "prices", names: batch, ...(st.store ? { storeName: STORES[st.store] || st.store } : {}) })
     .then(async (res) => {
       const add = {};
-      for (const p of res?.prices || []) add[P.fold(p.name)] = { eur: Number(p.eur), per: p.per, src: "stima" };
-      if (!Object.keys(add).length) return false;
-      await saveSettings({ prices: P.mergePrices(settings().prices, add) });
+      (res?.prices || []).forEach((p, i) => {
+        // il nome torna come l'abbiamo chiesto (al massimo con "(kg)" in fondo); se no, vale la posizione
+        const want = asked.get(P.priceKey(P.fold(p.name).replace(/\s*\((kg|l|pz)\)$/, ""), p.per)) || (res.prices.length === batch.length ? batch[i] : null);
+        if (want && p.per === want.unit && Number(p.eur) > 0) add[P.priceKey(want.name, want.unit)] = { eur: Number(p.eur), per: p.per, src: "stima" };
+      });
+      if (!Object.keys(add).length) throw new Error("nessun prezzo");
+      await patchSettings({ prices: add });
       return true;
     })
-    .catch(() => false)
+    .catch(() => { batch.forEach((x) => priceTried.delete(P.priceKey(x.name, x.unit))); return false; })
     .finally(() => { pricing = null; });
   return pricing;
 }
+// Salva solo alcune impostazioni rileggendo prima quelle della famiglia: un salvataggio automatico
+// (prezzi, settimana della lista) non deve cancellare quello che l'altro telefono ha cambiato nel frattempo.
+// I prezzi si uniscono (prezzi.js decide chi vince), le altre chiavi si sostituiscono.
+async function patchSettings(patch) {
+  const { data, error: e1 } = await sb.from("households").select("settings").eq("id", S.household.id).maybeSingle();
+  if (e1) throw e1;
+  const fresh = data?.settings || S.household.settings || {};
+  const next = { ...fresh, ...patch };
+  if (patch.prices) next.prices = P.mergePrices(fresh.prices, patch.prices);
+  const { error } = await sb.from("households").update({ settings: next }).eq("id", S.household.id);
+  if (error) throw error;
+  S.household.settings = next;
+}
 // Ridisegna la schermata quando arrivano prezzi nuovi
-function pricesThenRender(tab) {
-  ensurePrices().then((changed) => { if (changed && S.tab === tab && !S.busy && !document.querySelector(".sheet.open")) render(); });
+function pricesThenRender(tab, plan) {
+  ensurePrices(plan).then((changed) => { if (changed && S.tab === tab && !S.busy && !document.querySelector(".sheet.open")) render(); });
 }
 function costTag(m) {
   if (!m || m.takeaway) return "";
@@ -564,24 +603,25 @@ function ringSvg(pct, over) {
 }
 // Riquadro in cima alla Settimana: spesa stimata, budget, lista
 function budgetCardHtml() {
-  const w = weekCost();
+  const w = weekCost(S.week.plan);
   if (!w.priced) return "";
   const b = w.budget;
-  const menuItems = S.items.filter((i) => i.source === "menu");
+  const sameList = listWeekStart() === S.weekStart;
+  const menuItems = sameList ? S.items.filter((i) => i.source === "menu") : [];
   const ticked = menuItems.filter((i) => i.checked).length;
   return `<div class="budget-row">
     <div class="card budget-card ${b?.over ? "over" : ""}">
       ${b ? ringSvg(b.pct, b.over) : `<span class="budget-ico" aria-hidden="true">🛒</span>`}
       <div class="grow">
         <div class="eyebrow">${b ? "Budget" : "Spesa stimata"}</div>
-        <div class="big">${esc(P.eur(w.total, { cents: false }))}</div>
-        <div class="muted small">${b ? `di ${esc(P.eur(b.budget, { cents: false }))}` : `<a href="#" data-goto="impostazioni">metti un budget</a>`}</div>
+        <div class="big">${w.unpriced ? "≈ " : ""}${esc(P.eur(w.total, { cents: false }))}</div>
+        <div class="muted small">${b ? `di ${esc(P.eur(b.budget, { cents: false }))}` : `<a href="#" data-goto="impostazioni">metti un budget</a>`}${w.unpriced ? ` · ${w.unpriced} senza prezzo` : ""}</div>
       </div>
     </div>
     <button class="card list-card" data-goto="spesa">
       <div class="eyebrow">La spesa</div>
       <div class="big">${menuItems.length ? `${ticked}<small>/${menuItems.length}</small>` : "–"}</div>
-      <div class="muted small">${menuItems.length ? "spuntate" : "lista da fare"}</div>
+      <div class="muted small">${menuItems.length ? "spuntate" : sameList ? "lista da fare" : "lista di un'altra settimana"}</div>
     </button>
   </div>
   ${b?.over ? `<div class="card warn-box"><b>Sopra il budget di ${esc(P.eur(-b.left))}</b>
@@ -593,6 +633,7 @@ function bindBudgetCard(root = app()) {
     e.preventDefault();
     S.tab = b.dataset.goto;
     if (S.tab === "spesa" && !S.items.some((i) => i.source === "menu") && S.week?.plan) return buildShoppingList();
+    if (S.tab === "spesa" && listWeekStart() !== S.weekStart) toast("La lista in Spesa è quella di un'altra settimana.");
     render();
   }));
   const c = root.querySelector("#cheaper");
@@ -625,7 +666,11 @@ async function makeCheaper({ auto = false } = {}) {
     await rememberRecipes(plan);
     if (S.items.some((i) => i.source === "menu")) await buildShoppingList({ quiet: true });
   }
-  const after = weekCost(plan).budget;
+  const wc = weekCost(plan), after = wc.budget;
+  if (changed && !after.over && wc.unpriced) {
+    toast(`Cambiati ${changed} piatti: ${P.eur(after.total, { cents: false })} stimati, ma ${wc.unpriced === 1 ? "1 voce è" : `${wc.unpriced} voci sono`} ancora senza prezzo: il totale vero può essere più alto.`, 5000);
+    return render();
+  }
   toast(!changed ? "Non ho trovato piatti più economici, riprova." :
     after.over ? `Cambiati ${changed} piatti: ora ${P.eur(after.total, { cents: false })}, ancora sopra di ${P.eur(-after.left, { cents: false })}.` :
     `${auto ? "Menù nel budget" : "Fatto"}: ${changed === 1 ? "1 piatto cambiato" : `${changed} piatti cambiati`}, spesa stimata ${P.eur(after.total, { cents: false })}.`, 5000);
@@ -633,23 +678,25 @@ async function makeCheaper({ auto = false } = {}) {
 }
 // "Ce l'ho già": la voce resta in lista ma non conta nel totale (condiviso: sta nel piano della settimana)
 async function toggleHave(name) {
-  const plan = S.week?.plan;
+  const plan = listPlan();
   if (!plan) return;
   const k = P.fold(name);
   const have = new Set(plan.have || []);
   if (have.has(k)) have.delete(k); else have.add(k);
   plan.have = [...have];
   render();
-  await saveWeek({ plan });
+  await saveListPlan(plan);
 }
 // Tocchi un prezzo e lo correggi: vale da qui in avanti per tutta la famiglia
 async function fixPrice(name, per) {
-  const cur = P.priceOf(name, settings().prices);
-  const v = prompt(`Quanto costa "${name}" ${P.PER_LABEL[per]}? (in euro)`, cur && cur.per === per ? String(cur.eur).replace(".", ",") : "");
+  const cur = P.priceOf(name, per, settings().prices);
+  const v = prompt(`Quanto costa "${name}" ${P.PER_LABEL[per]}? (in euro)`, cur ? String(cur.eur).replace(".", ",") : "");
   if (v === null) return;
   const eur = Number(String(v).replace(",", ".").replace(/[^\d.]/g, ""));
   if (!(eur > 0)) return toast("Scrivi un prezzo, es. 2,49.");
-  await saveSettings({ prices: P.mergePrices(settings().prices, { [P.fold(name)]: { eur, per, src: "tu" } }) });
+  try {
+    await patchSettings({ prices: { [P.priceKey(name, per)]: { eur, per, src: "tu" } } });
+  } catch (e) { return toast(e.message); }
   toast(`Prezzo salvato: ${P.eur(eur)} ${P.PER_LABEL[per]}.`);
   render();
 }
@@ -1062,7 +1109,7 @@ function bindWeekPlan() {
   document.getElementById("tolist").onclick = buildShoppingList;
   bindBalance();
   bindBudgetCard();
-  pricesThenRender("settimana");
+  pricesThenRender("settimana", S.week.plan);
   document.getElementById("replan").onclick = () => {
     if (!confirm("Ripianificare? Il menù attuale verrà sostituito.")) return;
     saveWeek({ plan: null });
@@ -1681,10 +1728,13 @@ async function swapMeal(date, slot, weekday, { cheaper = false } = {}) {
     await saveWeek({ plan: S.week.plan });
     await rememberRecipes({ days: [{ date, lunch: slot === "lunch" ? m : null, dinner: slot === "dinner" ? m : null }] });
     closeSheet();
-    await ensurePrices();
     render();
-    const after = mealCostOf(m);
-    toast(cheaper && after && !after.missing && c?.perPerson ? `Nuovo piatto: circa ${P.eur(after.perPerson)} a persona invece di ${P.eur(c.perPerson)}. Ricordati di aggiornare la lista.` : "Piatto cambiato. Ricordati di aggiornare la lista della spesa.", 4000);
+    toast("Piatto cambiato. Ricordati di aggiornare la lista della spesa.", 3000);
+    ensurePrices(S.week.plan).then(() => {
+      if (!S.busy && !document.querySelector(".sheet.open")) render();
+      const after = mealCostOf(m);
+      if (cheaper && after && !after.missing && c?.perPerson) toast(`Nuovo piatto: circa ${P.eur(after.perPerson)} a persona invece di ${P.eur(c.perPerson)}. Ricordati di aggiornare la lista.`, 4500);
+    });
   } catch (e) {
     closeSheet();
     toast(e.message, 5000);
@@ -1912,6 +1962,8 @@ async function buildShoppingList({ quiet = false } = {}) {
   const { data, error } = rows.length ? await sb.from("shopping_items").insert(rows).select() : { data: [] };
   if (error) return toast(error.message);
   S.items = [...S.items.filter((i) => i.source !== "menu"), ...data];
+  if (settings().listWeek !== S.weekStart) await patchSettings({ listWeek: S.weekStart }).catch(() => {});
+  LW.start = null;
   if (!quiet) S.tab = "spesa";
   render();
   toast(quiet ? "Porzioni salvate: lista della spesa ricalcolata." : `Lista pronta: ${rows.length} voci, frutta di stagione compresa (circa ${fruit.kg} kg).`, quiet ? 2600 : 4000);
@@ -1986,7 +2038,7 @@ function totalCardHtml(w, st) {
     <div class="row between"><span class="muted">Totale stimato</span>
       <span><b class="big">${esc(P.eur(w.total))}</b>${b ? ` <span class="muted">/ ${esc(P.eur(b.budget, { cents: false }))}</span>` : ""}</span></div>
     ${b ? `<div class="bar ${b.over ? "over" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="${b.budget}" aria-valuenow="${w.total}"><span style="width:${(b.pct * 100).toFixed(1)}%"></span></div>
-      <div class="${b.over ? "warn-text" : "ok-text"} small"><b>${b.over ? `${esc(P.eur(-b.left))} sopra il budget` : `${esc(P.eur(b.left))} sotto il budget 🎉`}</b></div>` :
+      <div class="${b.over ? "warn-text" : "ok-text"} small"><b>${b.over ? `${esc(P.eur(-b.left))} sopra il budget` : w.unpriced ? `circa ${esc(P.eur(b.left))} sotto il budget, senza le voci non prezzate` : `${esc(P.eur(b.left))} sotto il budget 🎉`}</b></div>` :
       `<div class="muted small"><a href="#" data-goto="impostazioni">Metti un budget settimanale</a> e il menù ci sta dentro.</div>`}
     <p class="muted small">${n} voci${w.unpriced ? `, ${w.unpriced} senza prezzo` : ""}. Prezzi stimati${store ? ` per ${esc(store)}` : ""}, 🏷️ = offerta della settimana: tocca un prezzo per correggerlo. "Ce l'ho già" lo toglie dal totale.</p>
   </div>`;
@@ -2003,16 +2055,17 @@ function renderShopping() {
     const o = offers.length ? O.matchOffer(name, offers) : null;
     return o ? ` <span class="offer" title="${esc(`${o.name} ${o.size}: ${O.priceText(o)}`)}">🏷️ ${esc(O.priceText({ price: o.price }))}</span>` : "";
   };
-  const hasMenu = S.items.some((i) => i.source === "menu") && S.week?.plan;
-  const w = hasMenu ? weekCost() : null;
-  const have = new Set(S.week?.plan?.have || []);
+  const lplan = S.items.some((i) => i.source === "menu") ? listPlan() : null;
+  const hasMenu = !!lplan;
+  const w = hasMenu ? weekCost(lplan) : null;
+  const have = new Set(lplan?.have || []);
   // unità di prezzo di ogni voce (kg, l o pz), dagli ingredienti del menù
   const perOf = new Map();
-  if (hasMenu) for (const m of costMeals(S.week.plan)) for (const ing of m.ingredients) {
+  if (hasMenu) for (const m of costMeals(lplan)) for (const ing of m.ingredients) {
     const b = P.baseOf(ing.qty, ing.unit);
     if (b && !perOf.has(P.fold(ing.name))) perOf.set(P.fold(ing.name), b.per);
   }
-  if (hasMenu) pricesThenRender("spesa");
+  if (hasMenu) pricesThenRender("spesa", lplan);
   app().innerHTML = `
     <form id="add" class="row">
       <input name="name" class="grow" placeholder="Aggiungi qualcosa…" autocomplete="off">

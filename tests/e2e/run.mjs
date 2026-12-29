@@ -246,12 +246,22 @@ await page.waitForTimeout(500);
 ok((await page.textContent(".total-card .big")) !== totBefore && (await page.evaluate(() => window.__DB.weeks[0].plan.have.length)) === 1, "\"Ce l'ho già\" toglie la voce dal totale e si salva nel piano");
 page.once("dialog", (d) => d.accept("2,00"));
 const priced = page.locator(".list-item:not(.have) .price").first();
-const pname = (await priced.getAttribute("data-price")).split("|")[0];
+const [pname, pper] = (await priced.getAttribute("data-price")).split("|");
 await priced.click();
 await page.waitForTimeout(500);
-const fixed = await page.evaluate((n) => window.__DB.households[0].settings.prices[n.toLowerCase()], pname);
+const fixed = await page.evaluate(([n, u]) => window.__DB.households[0].settings.prices[n.toLowerCase() + "|" + u], [pname, pper]);
 ok(fixed && fixed.eur === 2 && fixed.src === "tu", "prezzo corretto a mano salvato per " + pname);
 await page.screenshot({ path: `${OUT}/13-spesa-totale.png` });
+const totNow = await page.textContent(".total-card .big");
+await page.click('[data-tab="settimana"]');
+await page.locator("[data-week]").nth(1).click();
+await page.waitForTimeout(400);
+await page.click('[data-tab="spesa"]');
+await page.waitForSelector(".total-card", { timeout: 5000 });
+ok((await page.textContent(".total-card .big")) === totNow, "guardando la settimana prossima, la Spesa resta sui conti della settimana della lista");
+await page.click('[data-tab="settimana"]');
+await page.locator("[data-week]").first().click();
+await page.waitForTimeout(300);
 
 // 10. condividi: ?ricetta=
 await page.goto("http://127.0.0.1:8765/index.html?ricetta=" + encodeURIComponent("Guarda questa https://www.giallozafferano.it/ricetta/x"));

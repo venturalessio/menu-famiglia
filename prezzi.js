@@ -1,10 +1,13 @@
 // Quanto costa la settimana: prezzi stimati degli ingredienti, costo dei piatti, totale della spesa e budget.
 // Modulo puro (niente DOM, niente rete): lo usa l'app e lo provano i test.
 //
-// Un prezzo è sempre "unitario": { eur, per: "kg" | "l" | "pz", src: "stima" | "offerta" | "tu" }.
+// Un prezzo è sempre "unitario": { eur, per: "kg" | "l" | "pz", src: "stima" | "offerta" | "tu" },
+// salvato sotto la chiave "nome|unità" (es. "uova|pz" e "uova|kg" convivono).
 //  - stima:   prezzo medio a scaffale chiesto all'AI per il supermercato scelto (è una stima, e lo diciamo)
 //  - offerta: prezzo dell'offerta della settimana letto dal sito del supermercato
 //  - tu:      prezzo corretto a mano; vince sempre e non si sovrascrive
+
+import { words } from "./offerte.js";
 
 export const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 const RANK = { tu: 3, offerta: 2, stima: 1 };
@@ -44,8 +47,11 @@ export function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
-export function priceOf(name, prices) {
-  return prices?.[fold(name)] || null;
+export function priceKey(name, per) {
+  return `${fold(name)}|${per}`;
+}
+export function priceOf(name, per, prices) {
+  return prices?.[priceKey(name, per)] || null;
 }
 
 // Unisce prezzi nuovi a quelli che ci sono: non scende mai di "affidabilità" (tu > offerta > stima)
@@ -53,6 +59,7 @@ export function mergePrices(old, add) {
   const out = { ...(old || {}) };
   for (const [k, p] of Object.entries(add || {})) {
     if (!p || !(p.eur >= 0) || !["kg", "l", "pz"].includes(p.per)) continue;
+    if (!k.endsWith(`|${p.per}`)) continue; // chiave e unità devono coincidere
     const cur = out[k];
     if (cur && (RANK[cur.src] || 0) > (RANK[p.src] || 0)) continue;
     out[k] = { eur: round2(p.eur), per: p.per, src: p.src || "stima" };
@@ -64,8 +71,8 @@ export function mergePrices(old, add) {
 export function ingredientCost(ing, prices) {
   const b = baseOf(ing?.qty, ing?.unit);
   if (!b) return 0; // q.b.: costo trascurabile
-  const p = priceOf(ing.name, prices);
-  if (!p || p.per !== b.per) return null;
+  const p = priceOf(ing.name, b.per, prices);
+  if (!p) return null;
   return b.amount * p.eur;
 }
 
@@ -73,14 +80,23 @@ export function ingredientCost(ing, prices) {
 export function missingNames(meals, prices, inPantry = () => false) {
   const seen = new Map();
   for (const m of meals) for (const ing of m?.ingredients || []) {
-    if (!baseOf(ing.qty, ing.unit) || inPantry(ing.name)) continue;
-    const k = fold(ing.name);
-    if (seen.has(k)) continue;
-    const p = prices?.[k];
     const b = baseOf(ing.qty, ing.unit);
-    if (!p || p.per !== b.per) seen.set(k, { name: ing.name, unit: b.per });
+    if (!b || inPantry(ing.name)) continue;
+    const k = priceKey(ing.name, b.per);
+    if (!seen.has(k) && !prices?.[k]) seen.set(k, { name: ing.name, unit: b.per });
   }
   return [...seen.values()];
+}
+
+// Un'offerta vale come prezzo solo se è proprio quel prodotto: tutte le parole dell'ingrediente ci sono
+// e l'offerta ha al massimo una parola in più ("pomodori" sì per "Pomodori pelati", no per "Pomodori secchi sott'olio").
+// Se c'è una stima, il prezzo dell'offerta deve essere plausibile (tra 0,3 e 1,5 volte la stima).
+export function offerFits(name, offer, unit, estimate) {
+  if (!unit) return false;
+  const w = words(name), ow = words(offer?.name);
+  if (!w.length || !w.every((x) => ow.includes(x)) || ow.length - w.length > 1) return false;
+  if (estimate && estimate.per === unit.per && (unit.eur < estimate.eur * 0.3 || unit.eur > estimate.eur * 1.5)) return false;
+  return true;
 }
 
 // Costo di un piatto: totale, a persona, e quanti ingredienti non hanno prezzo
