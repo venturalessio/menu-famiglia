@@ -3,9 +3,9 @@
 -- Regola per salute_giorni (solo le colonne del sonno; passi, battito e HRV non cambiano):
 -- 1) un invio senza sonno non tocca il sonno gia' salvato;
 -- 2) se il giorno non ha ancora sonno, si salva;
--- 3) la fonte Garmin (programma garmin-sonno sul server) vince sempre, e una volta salvata non viene sostituita da altre fonti;
+-- 3) la fonte Garmin (solo invii del programma garmin-sonno sul server, header automation-name = garmin-server) vince sempre, e una volta salvata non viene sostituita da altre fonti;
 -- 4) tra altre fonti, un sonno che finisce dopo le 12 (ora di Roma) non sostituisce una notte gia' salvata che finisce entro le 12;
---    e al contrario una notte che finisce entro le 12 sostituisce un sonno salvato che finisce dopo le 12 (notte + riposo di giorno);
+--    e al contrario una notte di almeno 3 ore che finisce entro le 12 sostituisce un sonno salvato che finisce dopo le 12 (notte + riposo di giorno);
 -- 5) altrimenti resta la regola della 0008: vince il piu' lungo.
 
 create or replace function public.salute_sonno_vince(
@@ -25,6 +25,7 @@ as $$
       and (nuovo_fine at time zone 'Europe/Rome')::time > time '12:00'
       and (vecchio_fine at time zone 'Europe/Rome')::time <= time '12:00' then false
     when nuovo_fine is not null and vecchio_fine is not null
+      and nuovo_ore >= 3
       and (nuovo_fine at time zone 'Europe/Rome')::time <= time '12:00'
       and (vecchio_fine at time zone 'Europe/Rome')::time > time '12:00' then true
     else nuovo_ore >= vecchio_ore
@@ -50,6 +51,8 @@ declare
   allenamenti jsonb := coalesce(p -> 'data' -> 'workouts', p -> 'workouts', '[]'::jsonb);
   giorni date[];
   n_all int := 0;
+  -- Garmin vince solo se l'invio viene davvero dal server (header automation-name), non per il testo "source" del dato
+  da_garmin boolean := coalesce(intestazioni ->> 'automation-name', '') = 'garmin-server';
 begin
   select ms.valore ->> 'hash' into impronta from mark_sentinella ms where ms.chiave = 'salute_chiave';
   if impronta is null or chiave_data = '' or encode(digest(chiave_data, 'sha256'), 'hex') <> impronta then
@@ -113,7 +116,8 @@ begin
     insert into salute_giorni as s (giorno, sonno_ore, profondo_ore, rem_ore, core_ore, sveglio_ore, a_letto_ore,
       sonno_inizio, sonno_fine, battito_riposo, hrv, passi, fonte_sonno, aggiornato)
     select t.g, nullif(so.tot, 0), so.prof, so.rem, so.core, so.svegl, so.letto, so.ini, so.fin,
-      ri.v, va.v, pa.v, so.fonte, now()
+      ri.v, va.v, pa.v,
+      case when da_garmin then 'Garmin' when so.fonte = 'Garmin' then 'Garmin (iPhone)' else so.fonte end, now()
     from tutti t
     left join sonno so on so.g = t.g
     left join riposo ri on ri.g = t.g

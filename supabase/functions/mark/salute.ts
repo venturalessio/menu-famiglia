@@ -10,6 +10,9 @@ type Giorno = {
 type Allenamento = { tipo: string; inizio: string; durata_min: number | string | null; kcal: number | string | null; fonte: string | null };
 type Arrivo = { ricevuto: string; automazione: string | null; giorni: string[] | null; errore: string | null };
 
+// Le due fonti che devono arrivare ogni giorno: l'automazione di Health Auto Export sull'iPhone e il server Garmin
+const FONTI_ATTESE = ["Mark Salute", "garmin-server"];
+
 export function giorniSalute(giorni: unknown) {
   return Math.min(Math.max(Math.trunc(Number(giorni)) || 7, 1), 31);
 }
@@ -76,15 +79,18 @@ export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi
     const k = a.automazione ?? "senza nome";
     if (!ultimo.has(k)) ultimo.set(k, a);
   }
-  // garmin-server manda una volta al giorno tra le 7:00 e le 14:00: fra due invii normali possono passare 31 ore
-  if (ultimo.size) {
-    righe.push("Ultimi invii per fonte:");
-    for (const [k, a] of ultimo) {
-      const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > (k === "garmin-server" ? 32 : 26) * 3600_000;
-      const perche = k === "garmin-server" ? "server fermo o accesso a Garmin scaduto" : "iPhone che non manda (Health Auto Export)";
-      righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}${ferma ? ` — FERMA da più di un giorno: probabile ${perche}` : ""}`);
-    }
-  } else righe.push("Nessun invio registrato: né l'iPhone né il server hanno mandato dati.");
-  if (ultimo.size && !ultimo.has("garmin-server")) righe.push("- garmin-server: nessun invio negli ultimi 3 giorni — FERMA: probabile server fermo o accesso a Garmin scaduto");
+  // garmin-server manda una volta al giorno tra le 7:00 e le 14:00 (fra due invii normali possono passare 31 ore),
+  // e solo se Garmin ha una notte: senza orologio al polso non arriva niente anche se il server funziona.
+  const perche = (k: string) => k === "garmin-server"
+    ? "nessuna notte da Garmin: orologio non indossato o non sincronizzato, oppure server fermo o accesso a Garmin scaduto"
+    : "iPhone che non manda (Health Auto Export)";
+  righe.push("Ultimi invii per fonte (ultimi 3 giorni):");
+  for (const [k, a] of ultimo) {
+    const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > (k === "garmin-server" ? 32 : 26) * 3600_000;
+    righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}${ferma ? ` — FERMA da più di un giorno: ${perche(k)}` : ""}`);
+  }
+  for (const k of FONTI_ATTESE) {
+    if (!ultimo.has(k)) righe.push(`- ${k}: nessun invio negli ultimi 3 giorni — FERMA: ${perche(k)}`);
+  }
   return righe.join("\n");
 }
