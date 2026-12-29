@@ -13,7 +13,7 @@ Se aggiungi una funzione, aggiungi una riga qui nella stessa PR.
 | Settimana → Tabellone | interruttore Elenco/Tabellone (`viewSwitch`) | `tabellone.js` (disegno), `app.js` → `boardHtml`, `bindBoard` | Griglia giorni × pranzo/cena/merenda; usato anche da `stampa.html` e da Mark |
 | Spesa | `[data-tab="spesa"]` | `app.js` → `renderShopping`, `buildShoppingList`, `listMealsHtml` | Lista per reparto, pasti sopra la lista (`#list-meals`), offerte (`#offers`) |
 | Ricette | `[data-tab="ricette"]` | `app.js` → `renderRecipes`, `openRecipe`, `openImport` | Ricerca (`#rq`), ricettari (`[data-book]`), "Metti nel menù" (`#place`) |
-| Impostazioni / Famiglia | `[data-tab="impostazioni"]` | `app.js` → `renderSettings`, `saveSettings` | Famiglia, scuole, supermercato, dispensa |
+| Impostazioni / Famiglia | `[data-tab="impostazioni"]` | `app.js` → `renderSettings`, `saveSettings` | Famiglia, scuole, supermercato, budget (`#budget`), dispensa |
 
 ## Fogli e finestre
 
@@ -25,14 +25,18 @@ Se aggiungi una funzione, aggiungi una riga qui nella stessa PR.
 | Scorri e scegli | Settimana senza menù → `#swipe` → `.swipe-top`, `[data-w="y\|n\|close"]` | `app.js` → `openSwipe`, `swipeVote` |
 | Condividi da iPhone | `index.html?ricetta=<link>` | `app.js` → `openImport` |
 | Voti 👍/👎, preferiti | scheda piatto | `app.js` → `vote`, `toggleFavorite` |
+| Costo del piatto, "Qualcosa di più economico" | scheda piatto → `#cost-line`, `[data-act="cheaper"]`; costo a persona `.meal .cost` | `app.js` → `costLine`, `costTag`, `swapMeal(…, { cheaper })` |
+| Budget e spesa stimata in Settimana | `.budget-card`, `.list-card`, `#cheaper` | `app.js` → `budgetCardHtml`, `makeCheaper` (cambia i piatti più cari finché si sta nel budget) |
+| Totale stimato, prezzo per voce, "Ce l'ho già" | Spesa → `.total-card`, `[data-price]`, `[data-have]` | `app.js` → `totalCardHtml`, `fixPrice`, `toggleHave` (voci in `plan.have`) |
 
 ## Regole e servizi
 
 | Cosa | Dove |
 |---|---|
 | Regole nutrizionali CREA, conti di Equilibrio | `nutrition.js` |
+| Prezzi stimati, costo dei piatti, totale e budget | `prezzi.js` (puro); stime da `genera-menu` modalità `prices`, salvate in `settings.prices` (src stima/tu; l'offerta vale solo finché c'è); budget in `settings.budget` |
 | Offerte Eurospin (lettura pagina pubblica) | `supabase/functions/genera-menu/eurospin.js`, `offerte.js` |
-| AI del menù (modalità school, offers, week, fix, swap, ideas, reserve, import) | `supabase/functions/genera-menu/index.ts` |
+| AI del menù (modalità school, offers, week, fix, swap, ideas, reserve, import, prices) | `supabase/functions/genera-menu/index.ts` |
 | Mark (Telegram, voce, avvisi, WhatsApp, pannello) | `supabase/functions/mark/`, `server-mark/`, `mark/` |
 | Alexa | `supabase/functions/mark-alexa/` |
 | Dati e accessi | `supabase/migrations/` |
