@@ -10,6 +10,9 @@ type Giorno = {
 type Allenamento = { tipo: string; inizio: string; durata_min: number | string | null; kcal: number | string | null; fonte: string | null };
 type Arrivo = { ricevuto: string; automazione: string | null; giorni: string[] | null; errore: string | null };
 
+// Le due fonti che devono arrivare ogni giorno: l'automazione di Health Auto Export sull'iPhone e il server Garmin
+const FONTI_ATTESE = ["Mark Salute", "garmin-server"];
+
 export function giorniSalute(giorni: unknown) {
   return Math.min(Math.max(Math.trunc(Number(giorni)) || 7, 1), 31);
 }
@@ -19,10 +22,13 @@ export function percorsiSalute(giorni: unknown, ora = new Date()) {
   const g = giorniSalute(giorni);
   const dal = new Date(ora.getTime() - g * 86_400_000).toISOString().slice(0, 10);
   const da = encodeURIComponent(new Date(ora.getTime() - g * 86_400_000).toISOString());
+  // Invii degli ultimi 3 giorni, non gli ultimi N: l'iPhone manda molte volte al giorno e non deve
+  // spingere fuori la riga di Garmin (una al giorno); una fonte rinominata sparisce dopo 3 giorni.
+  const tre = encodeURIComponent(new Date(ora.getTime() - 3 * 86_400_000).toISOString());
   return {
     giorni: `salute_giorni?select=giorno,sonno_ore,profondo_ore,rem_ore,core_ore,sveglio_ore,sonno_inizio,sonno_fine,battito_riposo,hrv,passi,fonte_sonno,aggiornato&giorno=gte.${dal}&order=giorno.desc&limit=31`,
     allenamenti: `salute_allenamenti?select=tipo,inizio,durata_min,kcal,fonte&inizio=gte.${da}&order=inizio.desc&limit=20`,
-    arrivi: "salute_arrivi?select=ricevuto,automazione,giorni,errore&order=ricevuto.desc&limit=40",
+    arrivi: `salute_arrivi?select=ricevuto,automazione,giorni,errore&ricevuto=gte.${tre}&order=ricevuto.desc&limit=500`,
   };
 }
 
@@ -73,13 +79,18 @@ export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi
     const k = a.automazione ?? "senza nome";
     if (!ultimo.has(k)) ultimo.set(k, a);
   }
-  if (ultimo.size) {
-    righe.push("Ultimi invii per fonte:");
-    for (const [k, a] of ultimo) {
-      const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > 26 * 3600_000;
-      const perche = k === "garmin-server" ? "server fermo o accesso a Garmin scaduto" : "iPhone che non manda (Health Auto Export)";
-      righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}${ferma ? ` — FERMA da più di un giorno: probabile ${perche}` : ""}`);
-    }
-  } else righe.push("Nessun invio registrato: né l'iPhone né il server hanno mandato dati.");
+  // garmin-server manda una volta al giorno tra le 7:00 e le 14:00 (fra due invii normali possono passare 31 ore),
+  // e solo se Garmin ha una notte: senza orologio al polso non arriva niente anche se il server funziona.
+  const perche = (k: string) => k === "garmin-server"
+    ? "nessuna notte da Garmin: orologio non indossato o non sincronizzato, oppure server fermo o accesso a Garmin scaduto"
+    : "iPhone che non manda (Health Auto Export)";
+  righe.push("Ultimi invii per fonte (ultimi 3 giorni):");
+  for (const [k, a] of ultimo) {
+    const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > (k === "garmin-server" ? 32 : 26) * 3600_000;
+    righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}${ferma ? ` — FERMA da più di un giorno: ${perche(k)}` : ""}`);
+  }
+  for (const k of FONTI_ATTESE) {
+    if (!ultimo.has(k)) righe.push(`- ${k}: nessun invio negli ultimi 3 giorni — FERMA: ${perche(k)}`);
+  }
   return righe.join("\n");
 }

@@ -34,7 +34,8 @@ test("testo: ore, fasi, orari di Roma, fonte e valori", () => {
   assert.match(t, /- 2026-12-28: sonno 7 h 35 \(profondo 1 h 15, REM 1 h 30, leggero 4 h 30\), 21:35–08:04, fonte Garmin/);
   assert.match(t, /battito a riposo 52; HRV 41 ms; passi 8\.?123/);
   assert.doesNotMatch(t, /riposo di giorno/);
-  assert.match(t, /Nessun invio registrato/);
+  assert.match(t, /- Mark Salute: nessun invio negli ultimi 3 giorni — FERMA: iPhone/);
+  assert.match(t, /- garmin-server: nessun invio negli ultimi 3 giorni — FERMA: nessuna notte da Garmin/);
 });
 
 test("testo: avvisa quando la notte include un riposo di giorno", () => {
@@ -59,6 +60,29 @@ test("testo: ultimo invio per fonte con errore, senza doppioni", () => {
   assert.match(t, /- Mark Salute: .*14:41.*\(giorni 2026-12-27, 2026-12-28\)$/m);
   assert.match(t, /- garmin-server: .*08:10.*errore: login rifiutato/);
   assert.equal(t.match(/garmin-server/g).length, 1);
+});
+
+test("percorsi: invii degli ultimi 3 giorni, non gli ultimi 40", () => {
+  const p = percorsiSalute(7, ORA);
+  assert.ok(p.arrivi.includes(`ricevuto=gte.${encodeURIComponent("2026-12-25T16:00:00.000Z")}`));
+  assert.doesNotMatch(p.arrivi, /limit=40$/);
+});
+
+test("testo: Garmin non è ferma dopo 30 ore (invio tra le 7 e le 14), lo è dopo 33", () => {
+  const iphone = { ricevuto: "2026-12-28T15:00:00Z", automazione: "Mark Salute", giorni: ["2026-12-28"], errore: null };
+  const garmin = (ricevuto) => ({ ricevuto, automazione: "garmin-server", giorni: ["2026-12-27"], errore: null });
+  assert.doesNotMatch(testoSalute([], [], [iphone, garmin("2026-12-27T10:00:00Z")], ORA), /garmin-server.*FERMA/);
+  assert.match(testoSalute([], [], [iphone, garmin("2026-12-27T07:00:00Z")], ORA), /garmin-server.*FERMA/);
+  // l'iPhone resta a 26 ore
+  assert.match(testoSalute([], [], [{ ...iphone, ricevuto: "2026-12-27T13:00:00Z" }, garmin("2026-12-28T07:00:00Z")], ORA), /Mark Salute.*FERMA/);
+});
+
+test("testo: Garmin assente dagli invii recenti viene segnalata come ferma", () => {
+  const t = testoSalute([], [], [{ ricevuto: "2026-12-28T15:00:00Z", automazione: "Mark Salute", giorni: [], errore: null }], ORA);
+  assert.match(t, /- garmin-server: nessun invio negli ultimi 3 giorni — FERMA/);
+  const g = testoSalute([], [], [{ ricevuto: "2026-12-28T08:00:00Z", automazione: "garmin-server", giorni: [], errore: null }], ORA);
+  assert.match(g, /- Mark Salute: nessun invio negli ultimi 3 giorni — FERMA/);
+  assert.doesNotMatch(g, /garmin-server.*FERMA/);
 });
 
 test("testo: allenamenti", () => {
@@ -93,7 +117,7 @@ test("fonte ferma da più di 26 ore: dice quale e perché", () => {
   const t = testoSalute([], [], arrivi, new Date("2026-12-28T09:00:00Z"));
   assert.doesNotMatch(t, /FERMA/, "26 ore non ancora passate");
   const molto = testoSalute([], [], arrivi, new Date("2026-12-29T12:00:00Z"));
-  assert.match(molto, /- garmin-server: .*FERMA da più di un giorno: probabile server fermo o accesso a Garmin scaduto/);
+  assert.match(molto, /- garmin-server: .*FERMA da più di un giorno: nessuna notte da Garmin.*accesso a Garmin scaduto/);
   assert.doesNotMatch(molto, /- Mark Salute: .*FERMA/);
   assert.match(testoSalute([], [], arrivi, new Date("2026-12-30T12:00:00Z")), /- Mark Salute: .*FERMA .*Health Auto Export/);
 });
