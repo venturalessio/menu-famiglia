@@ -1062,10 +1062,15 @@ function mealRow(date, slot, m, extra = "") {
       <div class="label">${label}</div>
       <div class="title">🍕 ${esc(m.title)}</div>${extra}</div>`;
   }
-  return `<div class="meal" data-meal="${esc(date)}|${esc(slot)}">
-    <div class="label">${label} · ${num(m.minutes)} min · ${num(m.servings)} porz.${m.tags ? ` · ${esc(N.PROTEIN_LABEL[m.tags.protein] || "")}${m.tags.verdura ? "" : " · senza verdura"}` : ""}</div>
-    <div class="title row between"><span>${esc(m.title)}</span>${costTag(m)}</div>
-    ${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}${extra}
+  // riquadro grande con l'icona del piatto (stessa icona del Tabellone), colore per fonte proteica
+  const protein = m.tags?.protein || "nessuna";
+  return `<div class="meal with-tile" data-meal="${esc(date)}|${esc(slot)}">
+    <div class="dish-tile tone-${esc(protein)}" aria-hidden="true">${T.dishIcon(m.title, protein)}</div>
+    <div class="grow meal-body">
+      <div class="label">${label} · ${num(m.minutes)} min · ${num(m.servings)} porz.${m.tags ? ` · ${esc(N.PROTEIN_LABEL[m.tags.protein] || "")}${m.tags.verdura ? "" : " · senza verdura"}` : ""}</div>
+      <div class="title row between"><span>${esc(m.title)}</span>${costTag(m)}</div>
+      ${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}${extra}
+    </div>
   </div>`;
 }
 

@@ -592,3 +592,19 @@ body.cooking .toast { bottom: auto; top: calc(64px + var(--safe-t)); }
 .list-item.have .name { color: var(--muted); }
 .list-item.have .price { color: var(--muted); text-decoration: line-through; font-weight: 500; }
 @media (hover: hover) { .have-btn:hover, .list-item .price:hover { filter: brightness(0.97); } }
+
+/* ---------- Icona grande del piatto ---------- */
+.meal.with-tile { display: flex; gap: 14px; align-items: center; }
+.meal-body { min-width: 0; }
+.dish-tile { flex: none; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font-size: 34px; line-height: 1; background: var(--accent-soft); }
+.dish-tile.tone-pesce { background: #e2f0fb; }
+.dish-tile.tone-legumi { background: #f6ecd9; }
+.dish-tile.tone-uova { background: #fdf3c9; }
+.dish-tile.tone-carne_bianca { background: #fbe9dc; }
+.dish-tile.tone-carne_rossa { background: #fbe1df; }
+.dish-tile.tone-salumi { background: #f9e3ea; }
+.dish-tile.tone-formaggio { background: #fdf0d2; }
+.dish-tile.tone-nessuna { background: #e3f1e8; }
+@media (prefers-color-scheme: dark) {
+  .dish-tile { filter: saturate(0.9); background: var(--accent-soft) !important; }
+}
