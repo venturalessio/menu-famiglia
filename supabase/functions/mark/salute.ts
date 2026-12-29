@@ -19,10 +19,13 @@ export function percorsiSalute(giorni: unknown, ora = new Date()) {
   const g = giorniSalute(giorni);
   const dal = new Date(ora.getTime() - g * 86_400_000).toISOString().slice(0, 10);
   const da = encodeURIComponent(new Date(ora.getTime() - g * 86_400_000).toISOString());
+  // Invii degli ultimi 3 giorni, non gli ultimi N: l'iPhone manda molte volte al giorno e non deve
+  // spingere fuori la riga di Garmin (una al giorno); una fonte rinominata sparisce dopo 3 giorni.
+  const tre = encodeURIComponent(new Date(ora.getTime() - 3 * 86_400_000).toISOString());
   return {
     giorni: `salute_giorni?select=giorno,sonno_ore,profondo_ore,rem_ore,core_ore,sveglio_ore,sonno_inizio,sonno_fine,battito_riposo,hrv,passi,fonte_sonno,aggiornato&giorno=gte.${dal}&order=giorno.desc&limit=31`,
     allenamenti: `salute_allenamenti?select=tipo,inizio,durata_min,kcal,fonte&inizio=gte.${da}&order=inizio.desc&limit=20`,
-    arrivi: "salute_arrivi?select=ricevuto,automazione,giorni,errore&order=ricevuto.desc&limit=40",
+    arrivi: `salute_arrivi?select=ricevuto,automazione,giorni,errore&ricevuto=gte.${tre}&order=ricevuto.desc&limit=500`,
   };
 }
 
@@ -73,13 +76,15 @@ export function testoSalute(giorni: Giorno[], allenamenti: Allenamento[], arrivi
     const k = a.automazione ?? "senza nome";
     if (!ultimo.has(k)) ultimo.set(k, a);
   }
+  // garmin-server manda una volta al giorno tra le 7:00 e le 14:00: fra due invii normali possono passare 31 ore
   if (ultimo.size) {
     righe.push("Ultimi invii per fonte:");
     for (const [k, a] of ultimo) {
-      const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > 26 * 3600_000;
+      const ferma = ora.getTime() - new Date(a.ricevuto).getTime() > (k === "garmin-server" ? 32 : 26) * 3600_000;
       const perche = k === "garmin-server" ? "server fermo o accesso a Garmin scaduto" : "iPhone che non manda (Health Auto Export)";
       righe.push(`- ${k}: ${quando(a.ricevuto)} (giorni ${(a.giorni ?? []).join(", ") || "?"})${a.errore ? ` — errore: ${a.errore}` : ""}${ferma ? ` — FERMA da più di un giorno: probabile ${perche}` : ""}`);
     }
   } else righe.push("Nessun invio registrato: né l'iPhone né il server hanno mandato dati.");
+  if (ultimo.size && !ultimo.has("garmin-server")) righe.push("- garmin-server: nessun invio negli ultimi 3 giorni — FERMA: probabile server fermo o accesso a Garmin scaduto");
   return righe.join("\n");
 }
