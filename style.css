@@ -556,3 +556,55 @@ body.cooking .toast { bottom: auto; top: calc(64px + var(--safe-t)); }
 @media (prefers-reduced-motion: reduce) {
   .swipe-item { transition: opacity 150ms; }
 }
+
+/* ---------- Prezzi e budget ---------- */
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.big { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.big small { font-size: 15px; font-weight: 600; color: var(--muted); }
+.budget-row { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-bottom: 12px; }
+.budget-row .card { margin: 0; display: flex; align-items: center; gap: 12px; padding: 14px; }
+.list-card { flex-direction: column; align-items: flex-start !important; justify-content: center; gap: 2px !important; text-align: left; font: inherit; color: inherit; background: var(--accent-soft); border: 0; cursor: pointer; }
+.list-card:active { transform: scale(0.98); }
+.budget-ico { font-size: 28px; }
+.ring { width: 52px; height: 52px; flex: none; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 6; }
+.ring .track { stroke: var(--line); }
+.ring .fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 600ms var(--ease-out); }
+.ring.over .fill { stroke: var(--warn); }
+.budget-card.over .big { color: var(--warn); }
+.warn-box { background: var(--warn-soft); border-color: transparent; }
+.warn-box b { color: var(--warn); }
+.cost { flex: none; font-size: 13px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 99px; padding: 2px 8px; margin-left: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cost small { font-weight: 600; opacity: .8; }
+.meal .title.row { align-items: baseline; gap: 0; }
+.total-card .bar { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 10px 0 6px; }
+.total-card .bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width 600ms var(--ease-out); }
+.total-card .bar.over span { background: var(--warn); }
+.ok-text { color: var(--accent); }
+.warn-text { color: var(--warn); }
+.list-item label { gap: 12px; align-items: center; min-width: 0; }
+.list-item .qty { display: block; font-size: 13px; }
+.list-item .price { flex: none; font: inherit; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; padding: 8px 4px; min-height: 44px; cursor: pointer; }
+.list-item .price.none { color: var(--muted); font-weight: 500; }
+.list-item.done .price { color: var(--muted); font-weight: 500; }
+.have-btn { flex: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 99px; padding: 0 12px; min-height: 36px; cursor: pointer; white-space: nowrap; }
+.have-btn.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.list-item.have .name { color: var(--muted); }
+.list-item.have .price { color: var(--muted); text-decoration: line-through; font-weight: 500; }
+@media (hover: hover) { .have-btn:hover, .list-item .price:hover { filter: brightness(0.97); } }
+
+/* ---------- Icona grande del piatto ---------- */
+.meal.with-tile { display: flex; gap: 14px; align-items: center; }
+.meal-body { min-width: 0; }
+.dish-tile { flex: none; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font-size: 34px; line-height: 1; background: var(--accent-soft); }
+.dish-tile.tone-pesce { background: #e2f0fb; }
+.dish-tile.tone-legumi { background: #f6ecd9; }
+.dish-tile.tone-uova { background: #fdf3c9; }
+.dish-tile.tone-carne_bianca { background: #fbe9dc; }
+.dish-tile.tone-carne_rossa { background: #fbe1df; }
+.dish-tile.tone-salumi { background: #f9e3ea; }
+.dish-tile.tone-formaggio { background: #fdf0d2; }
+.dish-tile.tone-nessuna { background: #e3f1e8; }
+@media (prefers-color-scheme: dark) {
+  .dish-tile { filter: saturate(0.9); background: var(--accent-soft) !important; }
+}

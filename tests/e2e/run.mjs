@@ -53,6 +53,12 @@ await page.addInitScript((db) => {
   window.__AI = (b) => {
     const m = (t, p) => ({ title: t, minutes: 25, servings: 4, tags: { protein: p, verdura: true, integrale: false }, ingredients: [{ name: "lenticchia", qty: 200, unit: "g", aisle: "Scatolame e conserve" }], steps: ["Cuoci 10 minuti"], note: "" });
     if (b.mode === "offers") return window.__OFFERS;
+    if (b.mode === "prices") {
+      window.__PRICEBODY = b;
+      const T = { pasta: 1.6, ceci: 0.9, carote: 1.4, lenticchia: 3.2, macinato: 9.9, passata: 1.3, uova: 0.3, zucchine: 2.2, merluzzo: 14, zucca: 1.5 };
+      return { prices: b.names.map((n) => ({ name: n.name, eur: T[n.name] ?? 2.5, per: n.unit })) };
+    }
+    if (b.mode === "swap") { window.__SWAPS = (window.__SWAPS || []).concat(b); return { meals: [{ ...m("Pasta e lenticchie economica", b.protein || "legumi"), servings: b.servings || 4, ingredients: [{ name: "pasta", qty: 320, unit: "g", aisle: "Pasta, riso e cereali" }, { name: "lenticchia", qty: 150, unit: "g", aisle: "Scatolame e conserve" }] }] }; }
     if (b.mode === "ideas") return { meals: [m("Zuppa di lenticchie", "legumi"), m("Orata al forno", "pesce"), m("Frittata di patate", "uova"), m("Pollo al limone", "carne_bianca")] };
     if (b.mode === "week") { window.__WEEKBODY = b; return { days: [], leftovers_used: [] }; }
     return { meals: [] };
@@ -203,7 +209,61 @@ await page.click('[data-book="Veloci"]');
 ok((await page.locator("#rlist [data-recipe]").count()) === 1, "filtro per ricettario");
 await page.screenshot({ path: `${OUT}/11-ricettari.png` });
 
-// 9. condividi: ?ricetta=
+// 9. prezzi e budget (come Pimzi): costo per piatto, budget in Settimana, totale e "ce l'ho già" in Spesa
+await page.click('[data-tab="impostazioni"]');
+await page.fill("#budget", "20");
+await page.click("#save");
+await page.waitForTimeout(400);
+ok((await page.evaluate(() => window.__DB.households[0].settings.budget)) === 20, "budget settimanale salvato da Famiglia");
+await page.click('[data-tab="settimana"]');
+await page.locator("[data-week]").first().click();
+await page.waitForSelector(".budget-card", { timeout: 5000 });
+await page.waitForTimeout(400);
+const pb = await page.evaluate(() => window.__PRICEBODY);
+const allNames = await page.evaluate(() => window.__LOG.filter((x) => x.body?.mode === "prices").flatMap((x) => x.body.names));
+ok(pb && allNames.some((x) => x.name === "carote" && x.unit === "pz") && allNames.some((x) => x.name === "mandarini" && x.unit === "kg") && pb.storeName === "Eurospin", "stime chieste all'AI per ingredienti e frutta, con il supermercato");
+ok(!allNames.some((x) => x.name === "pasta"), "la dispensa base (pasta) non si prezza");
+ok(await page.locator(".meal .cost").count() > 0, "ogni piatto mostra il costo a persona");
+ok(await page.isVisible("#cheaper"), "sopra il budget: c'è il bottone per renderla più economica");
+await page.screenshot({ path: `${OUT}/12-budget-settimana.png` });
+const costBefore = await page.textContent(".budget-card .big");
+await page.click("#cheaper");
+await page.waitForFunction(() => !document.querySelector(".loading-box") && (window.__SWAPS || []).length > 0, null, { timeout: 8000 });
+await page.waitForTimeout(800);
+const sw = await page.evaluate(() => window.__SWAPS);
+ok(sw.length >= 1 && /economico/i.test(sw[0].hint) && sw[0].budget === 20, "i piatti più cari si cambiano chiedendo qualcosa di più economico");
+ok((await page.textContent(".budget-card .big")) !== costBefore, "il totale stimato cambia dopo i cambi (" + costBefore + " → " + (await page.textContent(".budget-card .big")) + ")");
+await page.screenshot({ path: `${OUT}/12b-budget-dopo.png` });
+await page.locator(".card:has(.meal .cost)").first().screenshot({ path: `${OUT}/12c-giorno-costi.png` });
+await page.click('[data-tab="spesa"]');
+await page.waitForSelector(".total-card");
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.screenshot({ path: `${OUT}/12d-spesa-totale.png` });
+ok(await page.locator(".list-item .price").count() > 3, "in Spesa ogni voce del menù ha il suo prezzo");
+const totBefore = await page.textContent(".total-card .big");
+await page.locator(".have-btn").first().click();
+await page.waitForTimeout(500);
+ok((await page.textContent(".total-card .big")) !== totBefore && (await page.evaluate(() => window.__DB.weeks[0].plan.have.length)) === 1, "\"Ce l'ho già\" toglie la voce dal totale e si salva nel piano");
+page.once("dialog", (d) => d.accept("2,00"));
+const priced = page.locator(".list-item:not(.have) .price").first();
+const [pname, pper] = (await priced.getAttribute("data-price")).split("|");
+await priced.click();
+await page.waitForTimeout(500);
+const fixed = await page.evaluate(([n, u]) => window.__DB.households[0].settings.prices[n.toLowerCase() + "|" + u], [pname, pper]);
+ok(fixed && fixed.eur === 2 && fixed.src === "tu", "prezzo corretto a mano salvato per " + pname);
+await page.screenshot({ path: `${OUT}/13-spesa-totale.png` });
+const totNow = await page.textContent(".total-card .big");
+await page.click('[data-tab="settimana"]');
+await page.locator("[data-week]").nth(1).click();
+await page.waitForTimeout(400);
+await page.click('[data-tab="spesa"]');
+await page.waitForSelector(".total-card", { timeout: 5000 });
+ok((await page.textContent(".total-card .big")) === totNow, "guardando la settimana prossima, la Spesa resta sui conti della settimana della lista");
+await page.click('[data-tab="settimana"]');
+await page.locator("[data-week]").first().click();
+await page.waitForTimeout(300);
+
+// 10. condividi: ?ricetta=
 await page.goto("http://127.0.0.1:8765/index.html?ricetta=" + encodeURIComponent("Guarda questa https://www.giallozafferano.it/ricetta/x"));
 await page.waitForSelector("[name=url]");
 ok((await page.inputValue("[name=url]")) === "https://www.giallozafferano.it/ricetta/x", "link condiviso precompilato");

@@ -116,6 +116,27 @@ const fixSchema = {
   required: ["changes"],
 };
 
+const pricesSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    prices: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          name: { type: "string", description: "il nome esattamente come te l'ho dato" },
+          eur: { type: "number", description: "prezzo in euro per un kg, un litro o un pezzo" },
+          per: { type: "string", enum: ["kg", "l", "pz"] },
+        },
+        required: ["name", "eur", "per"],
+      },
+    },
+  },
+  required: ["prices"],
+};
+
 const SYSTEM = `Sei il cuoco di casa e il nutrizionista di una famiglia italiana di Bologna: 2 adulti che lavorano e 2 bambine (10 e 4 anni, salvo diverse indicazioni).
 Cucina:
 - Cucina italiana di casa, semplice, con ingredienti da supermercato. Stesso piatto per adulti e bambine.
@@ -303,6 +324,13 @@ export function limitaCampi(b: any) {
     if (b[k] !== undefined) b[k] = (Array.isArray(b[k]) ? b[k] : []).slice(0, 80).map((x: any) => testo(String(x ?? ""), 120));
   }
   for (const k of ["days", "current"]) if (Array.isArray(b[k])) b[k] = b[k].slice(0, 21);
+  if (b.names !== undefined) {
+    b.names = (Array.isArray(b.names) ? b.names : []).slice(0, 80)
+      .map((x: any) => ({ name: testo(String(x?.name ?? ""), 80), unit: ["kg", "l", "pz"].includes(x?.unit) ? x.unit : "kg" }))
+      .filter((x: any) => x.name);
+  }
+  const euro = Number(b.budget);
+  b.budget = Number.isFinite(euro) && euro > 0 ? Math.min(Math.round(euro), 2000) : 0;
   for (const k of ["notes", "hint", "problems", "portions", "seasonVeg", "current", "school", "storeName", "store"]) b[k] = testo(b[k], 2000);
   return b;
 }
@@ -376,7 +404,8 @@ Verdura di stagione questo mese: ${body.seasonVeg || "scegli tu, solo di stagion
 Avanzi in frigo da usare nei primi giorni: ${(body.leftovers ?? []).join(", ") || "nessuno"}
 Note della famiglia: ${body.notes || "nessuna"}${(body.offers ?? []).length ? `
 Offerte di questa settimana al supermercato di fiducia (${body.storeName || "supermercato"}): ${body.offers.join("; ")}.
-Quando ci stanno bene, preferisci piatti che usano questi prodotti, ma senza forzare: valgono prima le regole di stagione e nutrizione.` : ""}`;
+Quando ci stanno bene, preferisci piatti che usano questi prodotti, ma senza forzare: valgono prima le regole di stagione e nutrizione.` : ""}${body.budget ? `
+Budget della spesa per tutta la settimana: ${body.budget} euro${body.storeName ? ` da ${body.storeName}` : ""}. Resta sotto questa cifra: ingredienti economici e di stagione, legumi, uova, tagli di carne poco cari, pesce surgelato quando conviene, riuso degli stessi ingredienti in più piatti. Le regole di nutrizione valgono comunque.` : ""}`;
 
   let prompt: string;
   let schema: object;
@@ -415,6 +444,14 @@ ${body.school ? `A scuola quel giorno le bambine mangiano: ${body.school}.` : ""
 ${body.quick ? "Deve essere pronto in massimo 30 minuti." : "Può essere più elaborato."}
 ${body.hint ? `Richiesta: ${body.hint}` : ""}`;
     schema = mealsSchema;
+  } else if (body.mode === "prices") {
+    const names = body.names ?? [];
+    if (!names.length) return json({ error: "Nessun ingrediente da prezzare." }, 400);
+    prompt = `Stima il prezzo a scaffale, oggi, di questi ingredienti${body.storeName ? ` da ${body.storeName}` : " in un supermercato italiano"} (prezzo pieno della marca del supermercato, non in offerta).
+Per ognuno dai il prezzo in euro per l'unità indicata: "kg" = al chilo, "l" = al litro, "pz" = un pezzo come si usa in ricetta (un uovo, una zucchina, una scatola di ceci da 400 g, un vasetto di yogurt).
+Se non sei sicuro, dai il prezzo più tipico: è una stima e la famiglia lo sa. Restituisci un elemento per ogni ingrediente, con lo stesso nome.
+${names.map((x: any) => `- ${x.name} (${x.unit})`).join("\n")}`;
+    schema = pricesSchema;
   } else if (body.mode === "ideas") {
     const n = Math.max(4, Math.min(16, Number(body.count) || 12));
     prompt = `${prefs}
